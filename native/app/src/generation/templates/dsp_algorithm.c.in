@@ -1,0 +1,24 @@
+/*
+ * USER-EDITABLE FILE
+ */
+
+#include "@NAME@_algorithm.h"
+#include <string.h>
+
+int16 @TYPED@_OnStart(void)
+{
+    return 0;
+}
+
+int16 @TYPED@_OnStep(
+    const @TYPED@_InputData *input,
+    @TYPED@_OutputData *output)
+{
+    (void)input;
+    memset(output, 0, sizeof(*output));
+    return 0;
+}
+
+void @TYPED@_OnStop(void)
+{
+}

@@ -482,7 +482,7 @@ classdef test_project_validation < matlab.unittest.TestCase
         function testExistingOutputWarningsAndRequiredDirectoryConflict(testCase)
             project = valid_project(testCase.WorkFolder);
             mkdir(project.output.dsp_root);
-            fileID = fopen(fullfile(project.output.dsp_root, 'inc'), 'w'); fclose(fileID);
+            fileID = fopen(fullfile(project.output.dsp_root, 'core'), 'w'); fclose(fileID);
             issues = c2837x_block_validate_project(project, 'full');
             testCase.verifyTrue(any(strcmp({issues.code}, 'OUTPUT_ROOT_NONEMPTY')));
             testCase.verifyTrue(any(strcmp({issues.code}, 'REQUIRED_DIRECTORY_IS_FILE')));

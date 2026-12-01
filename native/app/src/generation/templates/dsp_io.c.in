@@ -1,0 +1,41 @@
+/*
+ * AUTO-GENERATED FILE
+ * Manual changes will be overwritten.
+ */
+
+#define C2837X_BLOCK_@MACRO@_USE_USER_CONFIG
+#include "@NAME@_config.h"
+
+#include "@NAME@_algorithm.h"
+#include <stdint.h>
+#include <limits.h>
+#include <float.h>
+@INCLUDES@
+@ASSERTIONS@
+@HELPERS@
+Uint16 c2837x_block_@NAME@_rx_frame_words[@MACRO@_RX_FRAME_WORDS];
+
+Uint16 c2837x_block_@NAME@_tx_frame_words[@MACRO@_TX_FRAME_WORDS];
+
+@TYPED@_InputData c2837x_block_@NAME@_input_object;
+
+@TYPED@_OutputData c2837x_block_@NAME@_output_object;
+
+@DEFINITIONS@
+void c2837x_block_@NAME@_decode_input(
+    void *input_object,
+    const Uint16 *user_data_words)
+{
+    @TYPED@_InputData *input = (@TYPED@_InputData *)input_object;
+
+@DECODE@
+}
+
+void c2837x_block_@NAME@_encode_output(
+    const void *output_object,
+    Uint16 *user_data_words)
+{
+    const @TYPED@_OutputData *output = (const @TYPED@_OutputData *)output_object;
+
+@ENCODE@
+}

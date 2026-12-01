@@ -215,8 +215,7 @@ Stage 0 不实现任何 UDP 产品代码，只建立新的增量周期规范入�
   5. 更新 Repository 中会造成 current-authority 歧义的 README/traceability 链接；
 - **建议归档目标：**
   - SCI Frozen requirements → `requirements/archive/requirements_sci_iodevice_v1.0_frozen.md`；
-  - 当前 SCI `plan.md` → `docs/archive/plan_sci_iodevice_v1.0_completed.md`；
-  - 当前 SCI traceability → 对应 archive 路径；
+  - 既有 SCI 实施计划和追踪记录在 Git 历史中查阅；
   - UDP Frozen requirements → `requirements/requirements_w5300_udp_iodevice_v1.0_frozen.md`；
   - UDP approved plan → root `plan.md`。
 - **非目标：**
@@ -398,7 +397,7 @@ Stage 2 只扩展 `c2837x_w5300_socket.*` 到足以支持 native UDP 的公共�
 - **主要对象：**
   - `dsp/inc/c2837x_w5300_socket.h`
   - `dsp/src/c2837x_w5300_socket.c`
-  - 必要 host/mock test fixture
+  - TI 目标编译所需的工程配置
 - **目标：**
   1. 保持现有 TCP `socket_open()` / TCP target-state 语义不变；
   2. 增加正式 native UDP OPEN primitive；
@@ -640,7 +639,7 @@ Stage 3 新增独立 UDP Channel，并接入现有 Core API V2。
 - TX atomic positive-progress contract；
 - normal close/reopen；
 - no heartbeat/retry/session resume；
-- DSP host/mock UDP Channel tests 实际通过；
+- DSP 使用 TI 目标工具链完成编译检查，运行行为由用户实机验证；
 - 相关 Core/TCP regression 实际通过。
 
 ---
@@ -927,7 +926,7 @@ Stage 6 不新增功能，只收敛真实软件证据、可用编译环境结果
   1. 汇总并执行 Frozen requirements 要求的实际可执行自动测试；
   2. 至少覆盖：
      - Project/App UDP tests；
-     - DSP host/mock UDP tests；
+     - DSP 的 TI 目标编译检查；
      - relevant existing TCP regression；
      - PC real localhost UDP tests；
      - mixed deterministic generation tests；

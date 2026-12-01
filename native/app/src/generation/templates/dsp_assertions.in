@@ -1,0 +1,18 @@
+@MACRO@_STATIC_ASSERT(sizeof(int16_t) * CHAR_BIT == 16, int16_width);
+@MACRO@_STATIC_ASSERT(sizeof(uint16_t) * CHAR_BIT == 16, uint16_width);
+@MACRO@_STATIC_ASSERT(sizeof(int32_t) * CHAR_BIT == 32, int32_width);
+@MACRO@_STATIC_ASSERT(sizeof(uint32_t) * CHAR_BIT == 32, uint32_width);
+@MACRO@_STATIC_ASSERT(sizeof(uint64_t) * CHAR_BIT == 64, uint64_width);
+@MACRO@_STATIC_ASSERT(sizeof(float) * CHAR_BIT == 32, float_width);
+@MACRO@_STATIC_ASSERT(sizeof(long double) * CHAR_BIT == 64, long_double_width);
+@MACRO@_STATIC_ASSERT(FLT_RADIX == 2, float_radix);
+@MACRO@_STATIC_ASSERT(FLT_MANT_DIG == 24, float_mantissa);
+@MACRO@_STATIC_ASSERT(FLT_MAX_EXP == 128, float_exponent);
+@MACRO@_STATIC_ASSERT(LDBL_MANT_DIG == 53, long_double_mantissa);
+@MACRO@_STATIC_ASSERT(LDBL_MAX_EXP == 1024, long_double_exponent);
+@MACRO@_STATIC_ASSERT((@MACRO@_INPUT_DATA_OCTETS % 2u) == 0u, input_data_even);
+@MACRO@_STATIC_ASSERT((@MACRO@_OUTPUT_DATA_OCTETS % 2u) == 0u, output_data_even);
+@MACRO@_STATIC_ASSERT((@MACRO@_INPUT_PAYLOAD_OCTETS % 2u) == 0u, input_payload_even);
+@MACRO@_STATIC_ASSERT((@MACRO@_OUTPUT_PAYLOAD_OCTETS % 2u) == 0u, output_payload_even);
+@MACRO@_STATIC_ASSERT(((Uint32)@MACRO@_RX_FRAME_WORDS * (Uint32)2u) == (Uint32)@MACRO@_RX_FRAME_OCTETS, rx_frame_word_capacity);
+@MACRO@_STATIC_ASSERT(((Uint32)@MACRO@_TX_FRAME_WORDS * (Uint32)2u) == (Uint32)@MACRO@_TX_FRAME_OCTETS, tx_frame_word_capacity);

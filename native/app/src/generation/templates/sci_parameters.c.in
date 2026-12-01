@@ -1,0 +1,31 @@
+static int @NAME@_sfun_parse_com_number(SimStruct *S,
+    uint32_t *com_number)
+{
+    const mxArray *parameter;
+    double value;
+    if (S == NULL || com_number == NULL) return -1;
+    parameter = ssGetSFcnParam(S, 0);
+    if (parameter == NULL || !mxIsNumeric(parameter) ||
+            mxIsComplex(parameter) ||
+            mxGetNumberOfElements(parameter) != 1u) {
+        return -1;
+    }
+    value = mxGetScalar(parameter);
+    if (!mxIsFinite(value) || value <= 0.0 ||
+            value != floor(value) || value > (double)UINT32_MAX) {
+        return -1;
+    }
+    *com_number = (uint32_t)value;
+    return 0;
+}
+
+#define MDL_CHECK_PARAMETERS
+static void mdlCheckParameters(SimStruct *S)
+{
+    uint32_t ignored_com_number = 0u;
+    if (@NAME@_sfun_parse_com_number(S, &ignored_com_number) != 0) {
+        ssSetErrorStatus(S,
+            "@NAME@_sfun: COM Port Number must be a positive finite integer scalar representable as uint32.");
+    }
+}
+

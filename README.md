@@ -1,20 +1,29 @@
-# DSP-SimBridge
+# PIL Workbench
 
-DSP-SimBridge 是面向 TI TMS320F28377D PTP 目标的 Simulink S-Function
-与 DSP 侧运行时桥接工程。当前产品格式为 Project V4，支持在同一个工程中
-配置多个实例，并按实例选择 W5300/TCP、W5300/UDP 或 SCI/串口传输。
+当前版本为 **V5（5.0.0-alpha.1）**：独立 Rust/egui 配置工具，使用 UTF-8 JSON 工程。一个工程可配置多个 F28377D 和 C6655 板卡，每个算法独占引用一个 IoDevice，IoDevice 再引用板卡和外设。
 
-本文档描述当前可交付的使用边界。与旧工程格式有关的内容仅放在迁移章节，
-不应作为新工程的配置方法。
+- F28377D：W5300 TCP/UDP、SCI-A～D，按实际使用的外设生成代码。
+- C6655：NDK/UDP、多 Socket、专用 PIL 固件，使用 TI 中断与事件服务。
+- Wire V1、Interface Hash、自定义 C MEX S-Function 和逐步仿真方式保持；DSP Core API 已更新为 3，IoDevice 使用 `open/recv/send/close`。旧 DSP 产物须整体重新生成并编译。
 
-## 产品范围
+按 [V5 构建说明](native/README.md#构建与核心检查) 编译后，运行 `native/target/release/pil-workbench.exe`。打开 [多 Target 示例](examples/multi_target/project.json)，按实际板卡修改配置，在代码模块预览，再选择输出目录生成文件。V5 不直接读取 MAT 或旧版本项目，也不自动转换。
+
+V5 使用和源码构建见 [V5 使用说明](native/README.md)。目标固件和仿真分别见 [F28377D/CCS 集成](docs/ccs_integration_and_dual_instance_main.md)、[C6655 固件构建与排障](docs/c6655_integration.md)和 [Simulink/MEX 使用指南](docs/simulink_mex_user_guide.md)。
+
+F28377D 已完成 TI 源码编译检查，完整固件在用户的 CCS 板级工程中链接。C6655 已有 TI 编译链接产物。MATLAB/MEX 和实机验收待用户完成。
+
+## 历史 V4 参考
+
+以下保留 V4 的项目结构、MATLAB 配置器和原始集成说明，供维护旧工程时查阅。下文“当前”均指当时的 V4 版本；V4/MAT、旧迁移入口及 Core API 2 不适用于新建 V5 工程。当前 V5 的入口、路径和验证边界以上述文档为准。
+
+### 产品范围
 
 DSP-SimBridge 当前产品格式为 Project V4，支持在同一个工程中配置多个实例，
 并按实例选择 W5300/TCP、W5300/UDP 或 SCI/串口。Windows SCI S-Function
 支持桌面 MEX 和 Simulink Normal mode；W5300/UDP 使用一个 V1 frame 对应一个
 datagram。
 
-## 当前版本与能力
+### V4 版本与能力
 
 | 项目 | 当前约定 |
 | --- | --- |
@@ -35,7 +44,7 @@ datagram。
 共享协议与平台初始化代码，但资源仍按实际 SCI 模块、GPIO、W5300 socket、
 TCP 端口和 UDP 端口做冲突检查；TCP 与 UDP 的 port namespace 分离。
 
-## 架构概览
+### 架构概览
 
 ~~~text
 App / Project V4
@@ -59,7 +68,7 @@ App / Project V4
 串口采用 Windows 独占打开、8N1、无流控和绝对截止时间。SCI 只传输 V1
 wire protocol，不增加额外串口 framing，也不使用 autobaud。
 
-## Project V4
+### Project V4
 
 MAT 文件默认保存为 <code>dsp_simbridge_project.mat</code>，顶层变量名为
 <code>project</code>。当前持久化结构至少包含以下字段：
@@ -118,12 +127,9 @@ port。
 W5300/UDP 实例的工程才对网络字段执行语义检查。SCI-only 工程仍需保存合法
 的结构字段；这不表示 SCI 运行时会访问网络。
 
-V2、V3 和旧顶层 <code>config</code> 的迁移规则见
-[App 项目与迁移指南](docs/app_project_and_migration_guide.md)。迁移只在加载
-时建立内存中的 V4 项目，不回写旧 MAT 文件。旧工程的组合引脚字段只在该迁移
-指南中作为历史输入处理。
+V4 MATLAB 配置器加载 V2、V3 或旧顶层 <code>config</code> 时，会在内存中迁移为 V4 并重新计算接口 Hash。原 MAT 文件由用户选择路径另存，配置器不会自动覆盖原文件。V3 SCI 的规范 <code>pin_group</code>（如 <code>SCI-A_TX28_RX29</code>）会拆分为独立的 TX/RX GPIO，无法识别的值需要手动配置。
 
-## 算法模式
+### 算法模式
 
 当前支持三种 algorithm mode：
 
@@ -138,7 +144,7 @@ external_reference 都要求 source_path 指向可读取的用户 C 源。修改
 后，external_copy 需要重新 Generate 才会更新 DSP 输出；external_reference
 则继续由用户工程维护并编译原始源文件。
 
-## 快速开始
+### V4 快速开始
 
 1. 启动 <code>C2837xBlockConfigurator</code>，新建或加载 Project V4。
 2. 在 Project 页面确认 DSP Model、Protocol Version、ABI、MAC、IP、Gateway、
@@ -168,13 +174,17 @@ external_reference 都要求 source_path 指向可读取的用户 C 源。修改
 7. 更新模型后重新编译受影响的 MEX，并以 Normal mode 运行。首次联调还需
    按目标板实际网络、SCI 模块、GPIO 复用、收发器和电平检查硬件连接。
 
-## 生成输出
+### 生成输出
 
 DSP 输出根目录下生成：
 
 ~~~text
-inc/
-src/
+core/
+platform/
+w5300/        # 按需
+sci/          # 按需
+project/
+instances/<internal_name>/
 ~~~
 
 所有工程都有公共核心、协议、平台、Timer2、项目描述和实例文件；W5300
@@ -205,9 +215,9 @@ SCI 实例使用 <code>pc_serial</code>。构建脚本按实例显式列出源�
 不依赖整个目录通配；App 只生成文件和构建脚本，
 不会自动调用 MEX、修改 MATLAB path 或更新 Simulink 模型。
 
-## DSP 集成
+### DSP 集成
 
-DSP 侧公共 API 位于 <code>inc/c2837x_block.h</code>：
+DSP 侧公共 API 位于 <code>core/c2837x_block.h</code>：
 
 ~~~c
 int16 C2837xBlock_PlatformInit(void);
@@ -249,7 +259,7 @@ SCI 平台初始化使用 TI device support/bitfield 接口完成 GPIO 和 SCI �
 方向控制 GPIO 在发送前置为 TX-active，等待 TX FIFO empty 与 TXEMPTY 后恢复
 为接收状态。
 
-## SCI 时钟与波特率
+### SCI 时钟与波特率
 
 当前固定时钟合同为：
 
@@ -274,7 +284,7 @@ descriptor 的字段。PC generated config/diagnostics 保存 Requested/Nominal
 Baud 并使用它配置串口，Actual Baud 作为 DSP BRR 量化后的诊断信息；Baud
 Error 不应被理解为所有 generated config 的 runtime field。
 
-## Interface Hash
+### Interface Hash
 
 Interface Hash 只描述 DSP/PC 之间的接口，不是硬件配置 hash。其输入包括：
 
@@ -292,7 +302,7 @@ max_payload_size_bytes
 候选失效并需要重新 Generate，但不会改变接口 hash；修改端口、类型、维度、
 顺序或最大 payload 才会改变 hash。
 
-## UDP 使用合同
+### UDP 使用合同
 
 W5300/UDP 使用 V1 wire protocol 的物理 Datagram 边界：一个完整 V1 Frame
 对应一个 UDP datagram。UDP physical datagram 最大为 1472 octets，其中 V1
@@ -310,7 +320,7 @@ PACKET-INFO 学习 SIM_START 的 source IP 和 source port；合法 SIM_START �
 datagram 静默丢弃。详细的 startup/step/terminate 和 timeout 合同见
 [Simulink/MEX 使用指南](docs/simulink_mex_user_guide.md)。
 
-## Simulink 与 MEX
+### Simulink 与 MEX
 
 三种传输的生命周期都包含初始化、启动会话、按 step 交换数据和终止会话。
 SCI 的启动流程额外包含 COM 参数解析、串口独占打开、8N1 配置和显式清空
@@ -322,7 +332,7 @@ SCI 不会自动重连、重试或重发，不使用固定 sleep，也不使用 
 <code>"A"</code> 握手。DSP 侧关闭 autobaud；PC 与 DSP 必须使用生成的同一请求波特率
 配置和匹配的硬件连接。
 
-## 已知边界
+### 已知边界
 
 - SCI PC 侧为 Windows-only；串口使用独占打开，COM 号由 S-Function 参数提供。
 - SCI DSP 侧为轮询实现，没有中断或 DMA 通道。
@@ -335,13 +345,11 @@ SCI 不会自动重连、重试或重发，不使用固定 sleep，也不使用 
 - 目标板上的 TI device support、时钟启动、SCI 物理收发器、引脚连线、
   CCS 工程链接和外部算法源码仍由用户工程负责。
 
-## 文档
+### 历史文档
 
-- [Current UDP Frozen requirements](requirements/requirements_w5300_udp_iodevice_v1.0_frozen.md)
-- [Current UDP implementation plan](plan.md)
+- [V4 UDP Frozen requirements](requirements/requirements_w5300_udp_iodevice_v1.0_frozen.md)
+- [V4 UDP implementation plan](plan.md)
 - [Historical SCI requirements](requirements/archive/requirements_sci_iodevice_v1.0_frozen.md)
-- [Historical SCI implementation plan](docs/archive/plan_sci_iodevice_v1.0_completed.md)
-- [App 项目与迁移指南](docs/app_project_and_migration_guide.md)
 - [CCS 集成与双实例 main](docs/ccs_integration_and_dual_instance_main.md)
 - [Simulink/MEX 使用指南](docs/simulink_mex_user_guide.md)
 - [V1 protocol vectors](Protocol_Test_Vectors.md)

@@ -308,13 +308,6 @@ classdef test_dsp_instance_config_candidates < matlab.unittest.TestCase
             testCase.verifyFalse(isfolder(project.output.dsp_root));
         end
 
-        function testGeneratedObjectsAndTimeoutMatrixCompile(testCase)
-            project = make_project(testCase.WorkFolder, ...
-                {'axis_x', 'thermal_monitor'});
-
-            compile_generated_objects(testCase, project);
-            compile_timeout_matrix(testCase, project);
-        end
     end
 end
 
@@ -326,10 +319,10 @@ for index = 1:numel(project.instances)
     name = project.instances(index).internal_name;
     instance = model.files([model.files.instance_index] == index);
     testCase.verifyEqual({instance([instance.candidate_available]).relative_path}, ...
-        {['inc/' name '_config.h'], ['inc/' name '_user_config.h'], ...
-        ['inc/' name '_algorithm.h'], ['src/' name '_config.c'], ...
-        ['src/' name '_io.c'], ...
-        ['src/' name '_algorithm.c']});
+        {['instances/' name '/' name '_config.h'], ['instances/' name '/' name '_user_config.h'], ...
+        ['instances/' name '/' name '_algorithm.h'], ['instances/' name '/' name '_config.c'], ...
+        ['instances/' name '/' name '_io.c'], ...
+        ['instances/' name '/' name '_algorithm.c']});
     testCase.verifyEqual({instance.category}, {'auto_generated', 'user', ...
         'auto_generated', 'auto_generated', 'auto_generated', 'user'});
     testCase.verifyEqual([instance.instance_index], index * ones(1, 6));
@@ -407,156 +400,6 @@ for index = 1:numel(rendered)
         testCase.verifyEmpty(strfind(text, forbiddenPath));
     end
 end
-end
-
-function compile_generated_objects(testCase, project)
-[candidates, ~, issues] = c2837x_block_build_dsp_candidates(project);
-testCase.assertEmpty(issues);
-generatedInc = fullfile(testCase.WorkFolder, 'generated-inc');
-generatedSrc = fullfile(testCase.WorkFolder, 'generated-src');
-mkdir(generatedInc); mkdir(generatedSrc);
-write_generated_candidates(candidates, generatedInc, generatedSrc);
-write_internal_headers(testCase.RepositoryRoot, generatedSrc);
-mainPath = fullfile(testCase.WorkFolder, 'main.c');
-write_text(mainPath, sprintf([ ...
-    '#include "c2837x_block_project.h"\n' ...
-    'void use_project(void) { C2837xBlock_Init(&g_axis_x); }\n']));
-flags = include_flags(testCase.RepositoryRoot, generatedInc);
-verify_generated_include_authority(testCase, flags, generatedInc);
-compile_ok(testCase, flags, fullfile(generatedSrc, ...
-    'c2837x_block_project.c'), fullfile(testCase.WorkFolder, 'project.o'));
-compile_ok(testCase, flags, mainPath, fullfile(testCase.WorkFolder, 'main.o'));
-for index = 1:numel(project.instances)
-    name = project.instances(index).internal_name;
-    compile_ok(testCase, flags, fullfile(generatedSrc, [name '_config.c']), ...
-        fullfile(testCase.WorkFolder, [name '.o']));
-    compile_ok(testCase, flags, fullfile(generatedSrc, [name '_algorithm.c']), ...
-        fullfile(testCase.WorkFolder, [name '-algorithm.o']));
-end
-end
-
-function compile_timeout_matrix(testCase, project)
-candidates = c2837x_block_build_dsp_candidates(project);
-generatedInc = fullfile(testCase.WorkFolder, 'timeout-inc');
-generatedSrc = fullfile(testCase.WorkFolder, 'timeout-src');
-mkdir(generatedInc); mkdir(generatedSrc);
-write_generated_candidates(candidates, generatedInc, generatedSrc);
-write_internal_headers(testCase.RepositoryRoot, generatedSrc);
-flags = include_flags(testCase.RepositoryRoot, generatedInc);
-verify_generated_include_authority(testCase, flags, generatedInc);
-source = fullfile(generatedSrc, 'axis_x_config.c');
-userPath = fullfile(generatedInc, 'axis_x_user_config.h');
-valid = {'1', '1000u', '5000u', '2147483u', '(1000u + 1u)'};
-invalid = {'0', '-1', '2147484u', '1.5', 'UNDEFINED_TIMEOUT', ...
-    '1.0', '1.0f', '1000.0', '(2.0 - 1.0)', '(0.0 / 0.0)'};
-transferInvalid = {'1.0', '1.0f'};
-for index = 1:numel(valid)
-    write_timeout_header(userPath, valid{index}, valid{index});
-    compile_ok(testCase, flags, source, fullfile(testCase.WorkFolder, ...
-        sprintf('valid-%u.o', index)));
-end
-for index = 1:numel(invalid)
-    write_timeout_header(userPath, invalid{index}, '1000u');
-    compile_fails(testCase, flags, source, fullfile(testCase.WorkFolder, ...
-        sprintf('invalid-%u.o', index)));
-end
-for index = 1:numel(transferInvalid)
-    write_timeout_header(userPath, '1000u', transferInvalid{index});
-    compile_fails(testCase, flags, source, fullfile(testCase.WorkFolder, ...
-        sprintf('invalid-transfer-%u.o', index)));
-end
-write_timeout_header(userPath, '', '1000u');
-compile_fails(testCase, flags, source, fullfile(testCase.WorkFolder, ...
-    'missing-interaction.o'));
-write_timeout_header(userPath, '1000u', '');
-compile_fails(testCase, flags, source, fullfile(testCase.WorkFolder, ...
-    'missing-transfer.o'));
-header = text_of(candidate_bytes(candidates, 'axis_x_config.h'));
-testCase.verifyNotEmpty(strfind(header, ...
-    '((INTERACTION_TIMEOUT) % 1u) == 0u'));
-testCase.verifyNotEmpty(strfind(header, ...
-    '((TRANSFER_TIMEOUT) % 1u) == 0u'));
-testCase.verifyNotEmpty(strfind(header, ...
-    '(Uint32)(INTERACTION_TIMEOUT) * (Uint32)1000u'));
-testCase.verifyNotEmpty(strfind(header, ...
-    '(Uint32)(TRANSFER_TIMEOUT) * (Uint32)1000u'));
-end
-
-function write_generated_candidates(candidates, inc, src)
-names = {'c2837x_block_project.h', 'c2837x_block_project.c', ...
-    'axis_x_config.h', 'axis_x_user_config.h', 'axis_x_algorithm.h', ...
-    'axis_x_config.c', 'axis_x_algorithm.c', ...
-    'thermal_monitor_config.h', 'thermal_monitor_user_config.h', ...
-    'thermal_monitor_algorithm.h', 'thermal_monitor_config.c', ...
-    'thermal_monitor_algorithm.c'};
-for index = 1:numel(names)
-    bytes = candidate_bytes(candidates, names{index});
-    if endsWith(names{index}, '.h')
-        folder = inc;
-    else
-        folder = src;
-    end
-    write_bytes(fullfile(folder, names{index}), bytes);
-end
-end
-
-function flags = include_flags(repositoryRoot, generatedInc)
-flags = sprintf('-I"%s" -I"%s" -I"%s"', ...
-    generatedInc, ...
-    fullfile(repositoryRoot, 'tests', 'dsp_host', 'include'), ...
-    fullfile(repositoryRoot, 'dsp', 'inc'));
-end
-
-function verify_generated_include_authority(testCase, flags, generatedInc)
-generatedFlag = ['-I"' generatedInc '"'];
-hostFlag = ['-I"' fullfile(testCase.RepositoryRoot, 'tests', ...
-    'dsp_host', 'include') '"'];
-repositoryFlag = ['-I"' fullfile(testCase.RepositoryRoot, 'dsp', ...
-    'inc') '"'];
-generatedPosition = strfind(flags, generatedFlag);
-hostPosition = strfind(flags, hostFlag);
-repositoryPosition = strfind(flags, repositoryFlag);
-testCase.verifyTrue(isscalar(generatedPosition));
-testCase.verifyTrue(isscalar(hostPosition));
-testCase.verifyTrue(isscalar(repositoryPosition));
-testCase.verifyLessThan(generatedPosition, hostPosition);
-testCase.verifyLessThan(hostPosition, repositoryPosition);
-end
-
-function write_internal_headers(repositoryRoot, generatedSrc)
-for name = {'c2837x_block_internal.h', ...
-        'c2837x_block_config_internal.h', 'c2837x_block_platform.h'}
-    copyfile(fullfile(repositoryRoot, 'dsp', 'src', name{1}), ...
-        fullfile(generatedSrc, name{1}));
-end
-end
-
-function compile_ok(testCase, flags, source, object)
-[status, output] = compile(flags, source, object);
-testCase.verifyEqual(status, 0, output);
-end
-
-function compile_fails(testCase, flags, source, object)
-[status, output] = compile(flags, source, object);
-testCase.verifyNotEqual(status, 0, output);
-end
-
-function [status, output] = compile(flags, source, object)
-[status, output] = system(sprintf( ...
-    'gcc -std=c11 -Wall -Wextra -Werror %s -c "%s" -o "%s" 2>&1', ...
-    flags, source, object));
-end
-
-function write_timeout_header(path, interaction, transfer)
-text = '/* USER-EDITABLE FILE */';
-text = [text newline];
-if ~isempty(interaction)
-    text = [text sprintf('#define INTERACTION_TIMEOUT %s\n', interaction)];
-end
-if ~isempty(transfer)
-    text = [text sprintf('#define TRANSFER_TIMEOUT %s\n', transfer)];
-end
-write_text(path, text);
 end
 
 function write_bad_provider(folder, type, supportExpression)

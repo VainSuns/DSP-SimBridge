@@ -13,7 +13,7 @@ classdef test_sci_s4_05_software_loop < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function testDirectProductionSoftwareLoop(testCase)
+        function testHostSerialSoftwareLoop(testCase)
             evidence = run_production_loop(testCase, testCase.RepositoryRoot);
             fprintf('%s', evidence.output);
             testCase.verifyEqual(evidence.status, 0, evidence.output);

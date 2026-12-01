@@ -1,0 +1,329 @@
+{
+  "format_version": 5,
+  "project": {
+    "name": "多板卡 PIL 示例",
+    "dsp_output": "",
+    "sfun_output": "",
+    "targets": [
+      {
+        "id": 1,
+        "name": "板卡 A",
+        "kind": "F28377D",
+        "package": "PTP",
+        "abi": "eabi",
+        "peripherals": [
+          {
+            "id": 11,
+            "name": "网络接口",
+            "settings": {
+              "kind": "w5300",
+              "settings": {
+                "mac": "00:08:DC:01:02:03",
+                "ip": "192.168.1.100",
+                "subnet": "255.255.255.0",
+                "gateway": "192.168.1.1"
+              }
+            }
+          },
+          {
+            "id": 12,
+            "name": "SCI-A",
+            "settings": {
+              "kind": "sci",
+              "settings": {
+                "module": "SCI-A",
+                "baud": 57600,
+                "rx_gpio": "GPIO9",
+                "tx_gpio": "GPIO8",
+                "rx_pin_type": "Pull-up",
+                "rx_qualification": "Async",
+                "tx_pin_type": "Pull-up",
+                "ctrl_gpio": "None",
+                "ctrl_pin_type": "Standard",
+                "ctrl_tx_active_level": "High"
+              }
+            }
+          },
+          {
+            "id": 13,
+            "name": "SCI-B",
+            "settings": {
+              "kind": "sci",
+              "settings": {
+                "module": "SCI-B",
+                "baud": 57600,
+                "rx_gpio": "",
+                "tx_gpio": "",
+                "rx_pin_type": "Pull-up",
+                "rx_qualification": "Async",
+                "tx_pin_type": "Pull-up",
+                "ctrl_gpio": "None",
+                "ctrl_pin_type": "Standard",
+                "ctrl_tx_active_level": "High"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "板卡 B",
+        "kind": "C6655",
+        "package": "",
+        "abi": "eabi",
+        "peripherals": [
+          {
+            "id": 21,
+            "name": "网络接口",
+            "settings": {
+              "kind": "ndk",
+              "settings": {
+                "mac": "",
+                "ip": "192.168.1.101",
+                "subnet": "255.255.255.0",
+                "gateway": "192.168.1.1"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "板卡 C",
+        "kind": "C6655",
+        "package": "",
+        "abi": "eabi",
+        "peripherals": [
+          {
+            "id": 31,
+            "name": "网络接口",
+            "settings": {
+              "kind": "ndk",
+              "settings": {
+                "mac": "",
+                "ip": "192.168.1.102",
+                "subnet": "255.255.255.0",
+                "gateway": "192.168.1.1"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "algorithms": [
+      {
+        "id": 101,
+        "name": "电流环",
+        "generated_name": "current_loop",
+        "interface_hash": 3831336972,
+        "io_device_id": 101,
+        "sample_time": 0.0001,
+        "payload_limit": 1024,
+        "source_mode": "generated_example",
+        "source_path": "",
+        "inputs": [
+          {
+            "name": "input_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ],
+        "outputs": [
+          {
+            "name": "output_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ]
+      },
+      {
+        "id": 102,
+        "name": "电压环",
+        "generated_name": "voltage_loop",
+        "interface_hash": 3831336972,
+        "io_device_id": 102,
+        "sample_time": 0.0001,
+        "payload_limit": 1024,
+        "source_mode": "generated_example",
+        "source_path": "",
+        "inputs": [
+          {
+            "name": "input_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ],
+        "outputs": [
+          {
+            "name": "output_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ]
+      },
+      {
+        "id": 103,
+        "name": "状态估算",
+        "generated_name": "state_estimator",
+        "interface_hash": 3831336972,
+        "io_device_id": 103,
+        "sample_time": 0.0001,
+        "payload_limit": 1024,
+        "source_mode": "generated_example",
+        "source_path": "",
+        "inputs": [
+          {
+            "name": "input_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ],
+        "outputs": [
+          {
+            "name": "output_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ]
+      },
+      {
+        "id": 104,
+        "name": "控制算法",
+        "generated_name": "controller",
+        "interface_hash": 3831336972,
+        "io_device_id": 104,
+        "sample_time": 0.0001,
+        "payload_limit": 1024,
+        "source_mode": "generated_example",
+        "source_path": "",
+        "inputs": [
+          {
+            "name": "input_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ],
+        "outputs": [
+          {
+            "name": "output_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ]
+      },
+      {
+        "id": 105,
+        "name": "滤波算法",
+        "generated_name": "filter",
+        "interface_hash": 3831336972,
+        "io_device_id": 105,
+        "sample_time": 0.0001,
+        "payload_limit": 1024,
+        "source_mode": "generated_example",
+        "source_path": "",
+        "inputs": [
+          {
+            "name": "input_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ],
+        "outputs": [
+          {
+            "name": "output_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ]
+      },
+      {
+        "id": 106,
+        "name": "观测器",
+        "generated_name": "observer",
+        "interface_hash": 3831336972,
+        "io_device_id": 106,
+        "sample_time": 0.0001,
+        "payload_limit": 1024,
+        "source_mode": "generated_example",
+        "source_path": "",
+        "inputs": [
+          {
+            "name": "input_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ],
+        "outputs": [
+          {
+            "name": "output_value",
+            "data_type": "single",
+            "dimension": 1
+          }
+        ]
+      }
+    ],
+    "io_devices": [
+      {
+        "id": 101,
+        "name": "PIL_101",
+        "target_id": 1,
+        "peripheral_id": 11,
+        "channel": {
+          "kind": "w5300_tcp",
+          "socket": 0,
+          "port": 5000
+        }
+      },
+      {
+        "id": 102,
+        "name": "PIL_102",
+        "target_id": 1,
+        "peripheral_id": 11,
+        "channel": {
+          "kind": "w5300_udp",
+          "socket": 1,
+          "port": 5001
+        }
+      },
+      {
+        "id": 103,
+        "name": "PIL_103",
+        "target_id": 1,
+        "peripheral_id": 12,
+        "channel": {
+          "kind": "serial"
+        }
+      },
+      {
+        "id": 104,
+        "name": "PIL_104",
+        "target_id": 2,
+        "peripheral_id": 21,
+        "channel": {
+          "kind": "ndk_udp",
+          "port": 5000
+        }
+      },
+      {
+        "id": 105,
+        "name": "PIL_105",
+        "target_id": 2,
+        "peripheral_id": 21,
+        "channel": {
+          "kind": "ndk_udp",
+          "port": 5001
+        }
+      },
+      {
+        "id": 106,
+        "name": "PIL_106",
+        "target_id": 3,
+        "peripheral_id": 31,
+        "channel": {
+          "kind": "ndk_udp",
+          "port": 5000
+        }
+      }
+    ]
+  }
+}

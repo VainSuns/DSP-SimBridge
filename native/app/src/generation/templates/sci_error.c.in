@@ -1,0 +1,9 @@
+static void @NAME@_sfun_set_serial_error(@TYPED@SfunContext *context,
+    const char *stage, uint32_t com_number)
+{
+    c2837x_pc_serial_error_to_pc_error(&context->serial_error,
+        "@NAME@", stage, @MACRO@_SFUN_REQUESTED_BAUD, &context->error);
+    c2837x_pc_error_set_com_and_actual_baud(&context->error, com_number,
+        @MACRO@_SFUN_REQUESTED_BAUD, @MACRO@_SFUN_ACTUAL_BAUD);
+}
+

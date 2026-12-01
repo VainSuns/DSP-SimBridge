@@ -1,0 +1,24 @@
+/*
+ * AUTO-GENERATED FILE
+ * Manual changes will be overwritten.
+ */
+
+#ifndef @GUARD@
+#define @GUARD@
+
+#include "F28x_Project.h"
+#include <stdint.h>
+
+@INPUT_STRUCT@
+
+@OUTPUT_STRUCT@
+
+int16 @TYPED@_OnStart(void);
+
+int16 @TYPED@_OnStep(
+    const @TYPED@_InputData *input,
+    @TYPED@_OutputData *output);
+
+void @TYPED@_OnStop(void);
+
+#endif /* @GUARD@ */

@@ -485,40 +485,40 @@ end
 end
 
 function paths = expected_core_paths(types)
-commonHeaders = {'inc/c2837x_block.h', ...
-    'inc/c2837x_block_protocol.h', 'inc/c2837x_block_iodevice.h'};
-w5300Headers = {'inc/c2837x_w5300_regs.h', ...
-    'inc/c2837x_w5300_hal.h', 'inc/c2837x_w5300_socket.h'};
-commonSources = {'src/c2837x_block.c', 'src/c2837x_block_protocol.c', ...
-    'src/c2837x_block_internal.h', 'src/c2837x_block_config_internal.h', ...
-    'src/c2837x_block_platform.h', 'src/c2837x_block_platform.c', ...
-    'src/c2837x_block_timer2.c'};
+commonHeaders = {'core/c2837x_block.h', 'core/c2837x_block_types.h', ...
+    'core/c2837x_block_protocol.h', 'core/c2837x_block_iodevice.h'};
+w5300Headers = {'w5300/c2837x_w5300_device.h', 'w5300/c2837x_w5300_regs.h', ...
+    'w5300/c2837x_w5300_hal.h', 'w5300/c2837x_w5300_socket.h'};
+commonSources = {'core/c2837x_block.c', 'core/c2837x_block_protocol.c', ...
+    'core/c2837x_block_internal.h', 'core/c2837x_block_config_internal.h', ...
+    'platform/c2837x_block_platform.h', 'platform/c2837x_block_platform.c', ...
+    'platform/c2837x_block_timer2.c'};
 paths = commonHeaders;
 if has_type(types, 'w5300_tcp') || has_type(types, 'w5300_udp')
     paths = [paths w5300Headers];
 end
 if has_type(types, 'w5300_tcp')
-    paths{end + 1} = 'inc/c2837x_w5300_channel.h';
+    paths{end + 1} = 'w5300/c2837x_w5300_channel.h';
 end
 if has_type(types, 'w5300_udp')
-    paths{end + 1} = 'inc/c2837x_w5300_udp_channel.h';
+    paths{end + 1} = 'w5300/c2837x_w5300_udp_channel.h';
 end
 if has_type(types, 'sci')
-    paths{end + 1} = 'inc/c2837x_block_sci.h';
+    paths{end + 1} = 'sci/c2837x_block_sci.h';
 end
 paths = [paths commonSources];
 if has_type(types, 'w5300_tcp') || has_type(types, 'w5300_udp')
-    paths = [paths {'src/c2837x_w5300_hal.c', ...
-        'src/c2837x_w5300_socket.c'}];
+    paths = [paths {'w5300/c2837x_w5300_device.c', 'w5300/c2837x_w5300_hal.c', ...
+        'w5300/c2837x_w5300_socket.c'}];
 end
 if has_type(types, 'w5300_tcp')
-    paths{end + 1} = 'src/c2837x_w5300_channel.c';
+    paths{end + 1} = 'w5300/c2837x_w5300_channel.c';
 end
 if has_type(types, 'w5300_udp')
-    paths{end + 1} = 'src/c2837x_w5300_udp_channel.c';
+    paths{end + 1} = 'w5300/c2837x_w5300_udp_channel.c';
 end
 if has_type(types, 'sci')
-    paths{end + 1} = 'src/c2837x_block_sci.c';
+    paths{end + 1} = 'sci/c2837x_block_sci.c';
 end
 end
 

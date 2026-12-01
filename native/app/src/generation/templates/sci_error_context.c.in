@@ -1,0 +1,18 @@
+static void @NAME@_sfun_restore_error_context(@TYPED@SfunContext *context,
+    c2837x_pc_error_t *error)
+{
+    if (context != NULL && error != NULL) {
+        c2837x_pc_error_set_com_and_actual_baud(error,
+            context->logical_com_number, @MACRO@_SFUN_REQUESTED_BAUD,
+            @MACRO@_SFUN_ACTUAL_BAUD);
+    }
+}
+
+static const char *@NAME@_sfun_error_text_with_context(SimStruct *S,
+    @TYPED@SfunContext *context, const char *fallback)
+{
+    if (context == NULL) return fallback;
+    @NAME@_sfun_restore_error_context(context, &context->error);
+    return @NAME@_sfun_error_text(S, &context->error, fallback);
+}
+

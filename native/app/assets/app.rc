@@ -1,0 +1,28 @@
+#include "app-version.h"
+
+1 ICON "assets/app.ico"
+
+1 VERSIONINFO
+ FILEVERSION APP_VERSION_NUMERIC
+ PRODUCTVERSION APP_VERSION_NUMERIC
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS APP_VERSION_FLAGS
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", APP_NAME
+            VALUE "ProductName", APP_NAME
+            VALUE "OriginalFilename", APP_FILENAME
+            VALUE "FileVersion", APP_VERSION
+            VALUE "ProductVersion", APP_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -45,9 +45,9 @@ classdef test_dsp_generation_flow < matlab.unittest.TestCase
             testCase.verifyEqual(result.created_count, 30);
             testCase.verifyFalse(has_errors(commitIssues));
             testCase.verifyEqual(read_bytes(fullfile(project.output.dsp_root, ...
-                'src', 'motor_algorithm.c')), read_bytes(project.instances(1).algorithm.source_path));
+                'instances', 'motor', 'motor_algorithm.c')), read_bytes(project.instances(1).algorithm.source_path));
             testCase.verifyFalse(isfile(fullfile(project.output.dsp_root, ...
-                'src', 'plant_algorithm.c')));
+                'instances', 'plant', 'plant_algorithm.c')));
             testCase.verifyFalse(isfolder(project.output.sfun_root));
             testCase.verifyFalse(any(strcmp({secondIssues.severity}, 'Error')));
             testCase.verifyEqual({secondView.comparisons.target_state}, ...

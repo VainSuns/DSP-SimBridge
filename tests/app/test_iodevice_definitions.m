@@ -99,7 +99,7 @@ classdef test_iodevice_definitions < matlab.unittest.TestCase
             configSupport = definition.render_instance_config_support(project, 1);
             ioSupport = definition.render_instance_io_support(project, 1);
 
-            testCase.verifyEqual(projectSupport.includes, {'c2837x_w5300_hal.h'});
+            testCase.verifyEqual(projectSupport.includes, {'c2837x_w5300_device.h'});
             testCase.verifyNotEmpty(strfind(projectSupport.source, ...
                 'c2837x_w5300_project_config'));
             testCase.verifyNotEmpty(strfind(configSupport.header_definitions, ...
@@ -189,7 +189,7 @@ classdef test_iodevice_definitions < matlab.unittest.TestCase
 
             support = definition.render_project_support(project);
 
-            testCase.verifyEqual(support.includes, {'c2837x_w5300_hal.h'});
+            testCase.verifyEqual(support.includes, {'c2837x_w5300_device.h'});
             testCase.verifyNotEmpty(strfind(support.source, '0xC0A80164UL'));
             testCase.verifyNotEmpty(strfind(support.source, '0xFFFFFF00UL'));
         end

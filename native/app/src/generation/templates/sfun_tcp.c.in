@@ -1,0 +1,253 @@
+#define S_FUNCTION_NAME @NAME@_sfun
+#define S_FUNCTION_LEVEL 2
+
+#include "simstruc.h"
+#include "@NAME@_sfun_config.h"
+#include "@NAME@_sfun_user_config.h"
+#include "@NAME@_sfun.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef CONNECT_TIMEOUT_MS
+#error "CONNECT_TIMEOUT_MS must be defined in @NAME@_sfun_user_config.h"
+#endif
+#ifndef STEP_TIMEOUT_MS
+#error "STEP_TIMEOUT_MS must be defined in @NAME@_sfun_user_config.h"
+#endif
+#ifndef TERMINATE_TIMEOUT_MS
+#error "TERMINATE_TIMEOUT_MS must be defined in @NAME@_sfun_user_config.h"
+#endif
+
+@TYPED@SfunContext *@NAME@_sfun_create_context(void)
+{
+    return (@TYPED@SfunContext *)calloc(1u, sizeof(@TYPED@SfunContext));
+}
+
+void @NAME@_sfun_destroy_context(@TYPED@SfunContext *context)
+{
+    if (context == NULL) return;
+    if (@NAME@_pc_socket_is_valid(&context->socket)) {
+        @NAME@_pc_socket_close(&context->socket);
+    }
+    @NAME@_pc_socket_cleanup(&context->socket);
+    free(context);
+}
+
+static const char *@NAME@_sfun_error_text(SimStruct *S,
+    const @TYPED@PcError *error, const char *fallback)
+{
+    char *buffer = (char *)ssGetDWork(S, 0);
+    if (buffer == NULL || @NAME@_pc_error_format(error, buffer,
+            @MACRO@_SFUN_ERROR_TEXT_CAPACITY) != 0) {
+        return fallback;
+    }
+    return buffer;
+}
+
+static const char *@NAME@_sfun_copy_error(SimStruct *S, const char *message)
+{
+    char *buffer = (char *)ssGetDWork(S, 0);
+    if (buffer == NULL) return message;
+    (void)strncpy(buffer, message, @MACRO@_SFUN_ERROR_TEXT_CAPACITY - 1u);
+    buffer[@MACRO@_SFUN_ERROR_TEXT_CAPACITY - 1u] = '\0';
+    return buffer;
+}
+
+static void @NAME@_sfun_fail_step(SimStruct *S,
+    @TYPED@SfunContext *context, const char *fallback)
+{
+    if (context == NULL) {
+        ssSetErrorStatus(S, @NAME@_sfun_copy_error(S, fallback));
+        return;
+    }
+    context->error.available |= @MACRO@_PC_ERROR_HAS_STEP_INDEX;
+    context->error.step_index = context->step_index;
+    @NAME@_pc_socket_close(&context->socket);
+    context->session_started = 0;
+    ssSetErrorStatus(S, @NAME@_sfun_error_text(S, &context->error, fallback));
+}
+
+static void mdlInitializeSizes(SimStruct *S)
+{
+    ssSetNumSFcnParams(S, 0);
+    if (ssGetNumSFcnParams(S) != ssGetSFcnParamsCount(S)) {
+        return;
+    }
+    if (@NAME@_sfun_setup_input_ports(S) != 0 ||
+            @NAME@_sfun_setup_output_ports(S) != 0) {
+        ssSetErrorStatus(S, "@NAME@_sfun: failed to configure ports.");
+        return;
+    }
+    ssSetNumSampleTimes(S, 1);
+    ssSetNumPWork(S, 1);
+    if (!ssSetNumDWork(S, 1)) {
+        ssSetErrorStatus(S, "@NAME@_sfun: failed to configure error DWork.");
+        return;
+    }
+    ssSetDWorkWidth(S, 0, @MACRO@_SFUN_ERROR_TEXT_CAPACITY);
+    ssSetDWorkDataType(S, 0, SS_UINT8);
+    ssSetDWorkUsedAsDState(S, 0, 0);
+    ssSetOptions(S, SS_OPTION_EXCEPTION_FREE_CODE |
+        SS_OPTION_CALL_TERMINATE_ON_EXIT);
+}
+
+static void mdlInitializeSampleTimes(SimStruct *S)
+{
+    ssSetSampleTime(S, 0, @MACRO@_SFUN_SAMPLE_TIME_SEC);
+    ssSetOffsetTime(S, 0, 0.0);
+}
+
+#define MDL_START
+static void mdlStart(SimStruct *S)
+{
+    @TYPED@SfunContext *context;
+    const char *message;
+    ssSetPWorkValue(S, 0, NULL);
+    context = @NAME@_sfun_create_context();
+    if (context == NULL) {
+        ssSetErrorStatus(S, @NAME@_sfun_copy_error(S,
+            "@NAME@_sfun: failed to allocate context."));
+        return;
+    }
+    if (@NAME@_pc_socket_init(&context->socket, &context->error) != 0) {
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: socket initialization failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    if (@NAME@_pc_socket_connect(&context->socket,
+            @MACRO@_SFUN_DSP_IP_ADDRESS, @MACRO@_SFUN_TCP_PORT,
+            CONNECT_TIMEOUT_MS, &context->error) != 0) {
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: TCP connect failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    if (@NAME@_protocol_send_sim_start(&context->socket,
+            @MACRO@_SFUN_PROTOCOL_VERSION, @MACRO@_SFUN_INTERFACE_HASH,
+            STEP_TIMEOUT_MS, &context->error) != 0) {
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: SIM_START send failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    if (@NAME@_protocol_wait_response(&context->socket, STEP_TIMEOUT_MS,
+            &context->error) != 0) {
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: SIM_START response failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    context->step_index = 0u;
+    context->session_started = 1;
+    ssSetPWorkValue(S, 0, context);
+}
+
+static void mdlOutputs(SimStruct *S, int_T tid)
+{
+    @TYPED@SfunContext *context = (@TYPED@SfunContext *)ssGetPWorkValue(S, 0);
+    uint16_t received_length = 0u;
+    (void)tid;
+    if (context == NULL) {
+        @NAME@_sfun_fail_step(S, NULL, "@NAME@_sfun: context is not initialized.");
+        return;
+    }
+    @NAME@_pc_error_reset(&context->error, "step");
+    if (context->session_started == 0 ||
+            !@NAME@_pc_socket_is_valid(&context->socket)) {
+        context->error.kind = @MACRO@_PC_ERROR_ARGUMENT;
+        context->error.stage = "step_precondition";
+        @NAME@_sfun_fail_step(S, context, "@NAME@_sfun: session is not active.");
+        return;
+    }
+    if (@NAME@_sfun_pack_input_payload(S, context->step_index,
+            context->tx_frame + @MACRO@_HEADER_SIZE,
+            &context->error) != 0 ||
+            @NAME@_protocol_send_input_data(&context->socket,
+                context->tx_frame, @MACRO@_SFUN_INPUT_PAYLOAD_OCTETS,
+                STEP_TIMEOUT_MS, &context->error) != 0) {
+        @NAME@_sfun_fail_step(S, context, "@NAME@_sfun: INPUT_DATA failed.");
+        return;
+    }
+    if (@NAME@_protocol_wait_output_data(&context->socket,
+            context->rx_payload, &received_length,
+            @MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS, STEP_TIMEOUT_MS,
+            &context->error) != 0) {
+        if ((context->error.available &
+                (@MACRO@_PC_ERROR_HAS_ACTUAL_TYPE |
+                 @MACRO@_PC_ERROR_HAS_ACTUAL_LENGTH)) ==
+                (@MACRO@_PC_ERROR_HAS_ACTUAL_TYPE |
+                 @MACRO@_PC_ERROR_HAS_ACTUAL_LENGTH) &&
+                context->error.actual_type == @MACRO@_TYPE_OUTPUT_DATA &&
+                context->error.actual_length !=
+                    @MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS) {
+            context->error.kind = @MACRO@_PC_ERROR_PAYLOAD_LENGTH;
+            context->error.stage = "step_output_length";
+            context->error.available |=
+                @MACRO@_PC_ERROR_HAS_EXPECTED_TYPE |
+                @MACRO@_PC_ERROR_HAS_EXPECTED_LENGTH;
+            context->error.expected_type = @MACRO@_TYPE_OUTPUT_DATA;
+            context->error.expected_length =
+                @MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS;
+        }
+        @NAME@_sfun_fail_step(S, context, "@NAME@_sfun: OUTPUT_DATA receive failed.");
+        return;
+    }
+    if (received_length != @MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS) {
+        context->error.kind = @MACRO@_PC_ERROR_PAYLOAD_LENGTH;
+        context->error.stage = "step_output_length";
+        context->error.available = @MACRO@_PC_ERROR_HAS_EXPECTED_TYPE |
+            @MACRO@_PC_ERROR_HAS_ACTUAL_TYPE |
+            @MACRO@_PC_ERROR_HAS_EXPECTED_LENGTH |
+            @MACRO@_PC_ERROR_HAS_ACTUAL_LENGTH;
+        context->error.expected_type = @MACRO@_TYPE_OUTPUT_DATA;
+        context->error.actual_type = @MACRO@_TYPE_OUTPUT_DATA;
+        context->error.expected_length = @MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS;
+        context->error.actual_length = received_length;
+        @NAME@_sfun_fail_step(S, context, "@NAME@_sfun: OUTPUT_DATA length mismatch.");
+        return;
+    }
+    if (@NAME@_sfun_decode_output_payload(context->rx_payload,
+            context->step_index, &context->output_temp,
+            &context->error) != 0 ||
+            @NAME@_sfun_commit_output_ports(S, &context->output_temp,
+                &context->error) != 0) {
+        @NAME@_sfun_fail_step(S, context, "@NAME@_sfun: output decode or commit failed.");
+        return;
+    }
+    context->step_index++;
+}
+
+static void mdlTerminate(SimStruct *S)
+{
+    @TYPED@SfunContext *context;
+    if (ssGetPWork(S) == NULL) return;
+    context = (@TYPED@SfunContext *)ssGetPWorkValue(S, 0);
+    if (context == NULL) {
+        ssSetPWorkValue(S, 0, NULL);
+        return;
+    }
+    if (context->session_started != 0 &&
+            @NAME@_pc_socket_is_valid(&context->socket)) {
+        @NAME@_pc_error_reset(&context->error, "terminate");
+        (void)@NAME@_protocol_send_sim_stop(&context->socket,
+            TERMINATE_TIMEOUT_MS, &context->error);
+    }
+    @NAME@_sfun_destroy_context(context);
+    ssSetPWorkValue(S, 0, NULL);
+}
+
+#ifndef MATLAB_MEX_FILE
+#error "@NAME@_sfun supports MATLAB MEX Normal mode only."
+#else
+#include "simulink.c"
+#endif

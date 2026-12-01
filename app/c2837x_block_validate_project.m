@@ -364,8 +364,17 @@ end
     end
 
     function validate_output_filesystem()
+        dspFolders = {'core', 'platform', 'project', 'instances'};
+        if any(arrayfun(@(instance) any(strcmp(char(instance.iodevice.type), ...
+                {'w5300_tcp', 'w5300_udp'})), project.instances))
+            dspFolders{end + 1} = 'w5300';
+        end
+        if any(arrayfun(@(instance) strcmp(char(instance.iodevice.type), ...
+                'sci'), project.instances))
+            dspFolders{end + 1} = 'sci';
+        end
         check_root(project.output.dsp_root, 'project.output.dsp_root', ...
-            {'inc', 'src'}, 0);
+            dspFolders, 0);
         instanceFolders = {project.instances.internal_name};
         check_root(project.output.sfun_root, 'project.output.sfun_root', ...
             instanceFolders, 0);

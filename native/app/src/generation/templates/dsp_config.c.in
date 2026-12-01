@@ -1,0 +1,109 @@
+/*
+ * AUTO-GENERATED FILE
+ * Manual changes will be overwritten.
+ */
+
+#define C2837X_BLOCK_@MACRO@_USE_USER_CONFIG
+#include "c2837x_block_config_internal.h"
+#include "@NAME@_config.h"
+
+#include "c2837x_block_platform.h"
+#include "@NAME@_algorithm.h"
+#include <string.h>
+@INCLUDES@
+extern Uint16 c2837x_block_@NAME@_rx_frame_words[@MACRO@_RX_FRAME_WORDS];
+extern Uint16 c2837x_block_@NAME@_tx_frame_words[@MACRO@_TX_FRAME_WORDS];
+
+extern @TYPED@_InputData c2837x_block_@NAME@_input_object;
+extern @TYPED@_OutputData c2837x_block_@NAME@_output_object;
+
+@DECLARATIONS@
+static void c2837x_block_@NAME@_reset_io(
+    void *context,
+    void *input_object,
+    void *output_object)
+{
+    (void)context;
+    memset(input_object, 0, sizeof(@TYPED@_InputData));
+    memset(output_object, 0, sizeof(@TYPED@_OutputData));
+}
+
+static int16 c2837x_block_@NAME@_on_start(
+    void *context)
+{
+    (void)context;
+    return @TYPED@_OnStart();
+}
+
+extern void c2837x_block_@NAME@_decode_input(
+    void *input_object, const Uint16 *user_data_words);
+
+static int16 c2837x_block_@NAME@_on_step(
+    void *context,
+    const void *input_object,
+    void *output_object)
+{
+    (void)context;
+    return @TYPED@_OnStep(
+        (const @TYPED@_InputData *)input_object,
+        (@TYPED@_OutputData *)output_object);
+}
+
+extern void c2837x_block_@NAME@_encode_output(
+    const void *output_object, Uint16 *user_data_words);
+
+static void c2837x_block_@NAME@_on_stop(
+    void *context)
+{
+    (void)context;
+    @TYPED@_OnStop();
+}
+
+static const C2837xBlock_AlgorithmAdapter
+    c2837x_block_@NAME@_algorithm_adapter =
+{
+    c2837x_block_@NAME@_reset_io,
+    c2837x_block_@NAME@_on_start,
+    c2837x_block_@NAME@_decode_input,
+    c2837x_block_@NAME@_on_step,
+    c2837x_block_@NAME@_encode_output,
+    c2837x_block_@NAME@_on_stop
+};
+
+const C2837xBlock_Config
+    c2837x_block_@NAME@_config =
+{
+    /* iodevice_ops */
+    @OPS@,
+
+    /* iodevice_channel */
+    @CHANNEL@,
+
+    /* rx */
+    c2837x_block_@NAME@_rx_frame_words,
+    (Uint32)@MACRO@_RX_FRAME_OCTETS,
+
+    /* tx */
+    c2837x_block_@NAME@_tx_frame_words,
+    (Uint32)@MACRO@_TX_FRAME_OCTETS,
+
+    /* typed objects */
+    &c2837x_block_@NAME@_input_object,
+    &c2837x_block_@NAME@_output_object,
+
+    /* algorithm */
+    &c2837x_block_@NAME@_algorithm_adapter,
+    (void *)0,
+
+    /* protocol/interface */
+    @MACRO@_PROTOCOL_VERSION,
+    @MACRO@_INTERFACE_HASH,
+    @MACRO@_INPUT_PAYLOAD_OCTETS,
+    @MACRO@_OUTPUT_PAYLOAD_OCTETS,
+    @MACRO@_MAX_PAYLOAD_OCTETS,
+
+    /* clock/timeouts */
+    c2837x_block_time_us,
+    @MACRO@_INTERACTION_TIMEOUT_US,
+    @MACRO@_TRANSFER_TIMEOUT_US
+};

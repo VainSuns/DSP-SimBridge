@@ -1,0 +1,147 @@
+//! One background operation at a time; apply completed results to the current session.
+use super::*;
+use crate::project_file;
+use std::{path::PathBuf, sync::mpsc};
+
+pub(super) enum WorkResult {
+    Loaded(Project, PathBuf, bool),
+    Saved(PathBuf),
+    Cancelled,
+    Chosen(PageRequest, PathBuf),
+    Validated(Vec<Issue>, Option<bool>),
+    Previewed(crate::output::Preview),
+    Generated(crate::output::CommitReport),
+}
+
+pub(super) struct Work {
+    result: mpsc::Receiver<Result<WorkResult, String>>,
+}
+
+impl SimBridgeApp {
+    pub(super) fn spawn_work(
+        &mut self,
+        ctx: &egui::Context,
+        work: impl FnOnce() -> Result<WorkResult, String> + Send + 'static,
+    ) {
+        if self.work.is_some() {
+            return;
+        }
+        let (send, receive) = mpsc::channel();
+        let context = ctx.clone();
+        match std::thread::Builder::new()
+            .name("project-operation".into())
+            .spawn(move || {
+                let _ = send.send(work());
+                context.request_repaint();
+            }) {
+            Ok(_) => self.work = Some(Work { result: receive }),
+            Err(error) => {
+                self.pending = None;
+                self.dialog = Some(Dialog::information("无法执行操作", error.to_string()));
+            }
+        }
+    }
+
+    pub(super) fn poll_work(&mut self, ctx: &egui::Context) {
+        let result = match &self.work {
+            Some(work) => match work.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("操作意外结束，当前工程保持不变。".into()))
+                }
+            },
+            None => return,
+        };
+        let Some(result) = result else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        };
+        self.work = None;
+        match result {
+            Ok(WorkResult::Loaded(project, path, changed)) => {
+                self.transition(Transition::Loaded(project, Some(path), changed), ctx);
+            }
+            Ok(WorkResult::Saved(path)) => {
+                self.session.saved(path);
+                if let Some(next) = self.pending.take() {
+                    // Saving may have replaced the file selected for opening.
+                    if let Transition::Loaded(_, Some(path), _) = next {
+                        self.spawn_work(ctx, move || {
+                            let loaded = project_file::load_status(&path)?;
+                            Ok(WorkResult::Loaded(
+                                loaded.project,
+                                path,
+                                loaded.hash_changed,
+                            ))
+                        });
+                    } else {
+                        self.apply_transition(next, ctx);
+                    }
+                }
+            }
+            Ok(WorkResult::Validated(issues, save_as)) => {
+                self.issues = issues;
+                if let Some(save_as) = save_as {
+                    if self.issues.is_empty() {
+                        self.write_project(save_as, ctx);
+                    } else {
+                        self.file_prompt = Some(FilePrompt::SaveDraft { save_as });
+                        self.messages.open = true;
+                    }
+                } else {
+                    self.issues.extend(self.session.legacy_output_warnings());
+                    self.messages.open = true;
+                }
+            }
+            Ok(WorkResult::Previewed(preview)) => {
+                self.issues = self.session.legacy_output_warnings();
+                if !self.issues.is_empty() {
+                    self.messages.open = true;
+                }
+                let state = self.page_states.entry(Selection::Preview).or_default();
+                state.preview_result = false;
+                state.preview_selected = state
+                    .preview_selected
+                    .min(preview.files.len().saturating_sub(1));
+                self.preview = Some(preview);
+                self.preview_stale = false;
+                self.generation_report = None;
+            }
+            Ok(WorkResult::Generated(report)) => {
+                self.session.record_output_names();
+                self.generation_report = Some(report);
+                self.preview_stale = true;
+                self.page_states
+                    .entry(Selection::Preview)
+                    .or_default()
+                    .preview_result = true;
+            }
+            Ok(WorkResult::Chosen(request, path)) => {
+                let path = path.to_string_lossy().into_owned();
+                match request {
+                    PageRequest::BrowseDsp => self.session.project.dsp_output = path,
+                    PageRequest::BrowseSfun => self.session.project.sfun_output = path,
+                    PageRequest::BrowseSource(id) => {
+                        if let Some(a) = self
+                            .session
+                            .project
+                            .algorithms
+                            .iter_mut()
+                            .find(|a| a.id == id)
+                        {
+                            a.source_path = path;
+                        }
+                    }
+                    _ => {}
+                }
+                self.changed();
+            }
+            Ok(WorkResult::Cancelled) => self.pending = None,
+            Err(error) => {
+                self.pending = None;
+                self.dialog = Some(Dialog::information("操作失败", error));
+            }
+        }
+    }
+}

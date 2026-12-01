@@ -1,0 +1,57 @@
+#ifndef @GUARD@
+#define @GUARD@
+
+/*
+ * AUTO-GENERATED FILE
+ * Manual changes will be overwritten.
+ */
+
+#include "F28x_Project.h"
+
+#define @MACRO@_PROTOCOL_VERSION          ((Uint16)0x@PROTOCOL@u)
+#define @MACRO@_INTERFACE_HASH            ((Uint32)0x@HASH@UL)
+
+#define @MACRO@_INPUT_DATA_OCTETS          @INPUT_DATA@u
+#define @MACRO@_OUTPUT_DATA_OCTETS         @OUTPUT_DATA@u
+#define @MACRO@_INPUT_PAYLOAD_OCTETS       @INPUT_PAYLOAD@u
+#define @MACRO@_OUTPUT_PAYLOAD_OCTETS      @OUTPUT_PAYLOAD@u
+#define @MACRO@_MAX_PAYLOAD_OCTETS         @MAX_PAYLOAD@u
+
+#define @MACRO@_RX_FRAME_OCTETS            @RX_OCTETS@UL
+#define @MACRO@_TX_FRAME_OCTETS            @TX_OCTETS@UL
+#define @MACRO@_RX_FRAME_WORDS             @RX_WORDS@u
+#define @MACRO@_TX_FRAME_WORDS             @TX_WORDS@u
+
+#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#define @MACRO@_STATIC_ASSERT(condition_, name_) _Static_assert((condition_), #name_)
+#else
+#define @MACRO@_STATIC_ASSERT(condition_, name_) typedef char @LOWER_MACRO@_static_assert_##name_[(condition_) ? 1 : -1]
+#endif
+
+@SUPPORT_DEFINES@
+@SUPPORT_CHECKS@
+#if defined(C2837X_BLOCK_@MACRO@_USE_USER_CONFIG)
+#include "@NAME@_user_config.h"
+
+#ifndef INTERACTION_TIMEOUT
+#error "INTERACTION_TIMEOUT must be defined."
+#endif
+#ifndef TRANSFER_TIMEOUT
+#error "TRANSFER_TIMEOUT must be defined."
+#endif
+
+@MACRO@_STATIC_ASSERT((INTERACTION_TIMEOUT) > 0, interaction_timeout_positive);
+@MACRO@_STATIC_ASSERT((TRANSFER_TIMEOUT) > 0, transfer_timeout_positive);
+@MACRO@_STATIC_ASSERT((INTERACTION_TIMEOUT) <= 2147483, interaction_timeout_range);
+@MACRO@_STATIC_ASSERT((TRANSFER_TIMEOUT) <= 2147483, transfer_timeout_range);
+@MACRO@_STATIC_ASSERT(((INTERACTION_TIMEOUT) % 1u) == 0u, interaction_timeout_integer);
+@MACRO@_STATIC_ASSERT(((TRANSFER_TIMEOUT) % 1u) == 0u, transfer_timeout_integer);
+
+#define @MACRO@_INTERACTION_TIMEOUT_US \
+    ((Uint32)(INTERACTION_TIMEOUT) * (Uint32)1000u)
+
+#define @MACRO@_TRANSFER_TIMEOUT_US \
+    ((Uint32)(TRANSFER_TIMEOUT) * (Uint32)1000u)
+#endif
+
+#endif /* @GUARD@ */

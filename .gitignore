@@ -53,3 +53,7 @@ Release/
 *.hex
 *.bin
 *.log
+
+# Rust desktop build outputs
+native/target/
+native/dist/

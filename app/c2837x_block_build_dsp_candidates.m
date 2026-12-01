@@ -129,17 +129,17 @@ if ~strcmp(config.internal_name, io.internal_name) || ...
 end
 expectedName = config.internal_name;
 switch file.relative_path
-    case ['inc/' expectedName '_config.h']
+    case ['instances/' expectedName '/' expectedName '_config.h']
         bytes = config.config_header_bytes;
-    case ['inc/' expectedName '_user_config.h']
+    case ['instances/' expectedName '/' expectedName '_user_config.h']
         bytes = config.user_config_header_bytes;
-    case ['inc/' expectedName '_algorithm.h']
+    case ['instances/' expectedName '/' expectedName '_algorithm.h']
         bytes = algorithm.algorithm_header_bytes;
-    case ['src/' expectedName '_config.c']
+    case ['instances/' expectedName '/' expectedName '_config.c']
         bytes = config.config_source_bytes;
-    case ['src/' expectedName '_io.c']
+    case ['instances/' expectedName '/' expectedName '_io.c']
         bytes = io.io_source_bytes;
-    case ['src/' expectedName '_algorithm.c']
+    case ['instances/' expectedName '/' expectedName '_algorithm.c']
         if ~algorithm.algorithm_source_available
             error('C2837xBlock:Generation:InstanceRenderMismatch', ...
                 'Algorithm source is unavailable for "%s".', file.relative_path);

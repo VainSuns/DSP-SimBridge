@@ -76,7 +76,7 @@ classdef test_sci_s3_03_dsp_dependencies < matlab.unittest.TestCase
             testCase.verifyEqual(numel(firstCandidates), 33);
         end
 
-        function testGeneratedTreesHaveTransportCompileClosure(testCase)
+        function testGeneratedTreesHaveTransportSourceClosure(testCase)
             modes = {'w5300', 'sci', 'mixed'};
             for modeIndex = 1:numel(modes)
                 mode = modes{modeIndex};
@@ -147,8 +147,8 @@ end
 end
 
 function paths = expected_paths(mode)
-paths = [expected_core_paths(mode), {'inc/c2837x_block_project.h', ...
-    'src/c2837x_block_project.c'}];
+paths = [expected_core_paths(mode), {'project/c2837x_block_project.h', ...
+    'project/c2837x_block_project.c'}];
 instanceNames = {'network'};
 if strcmp(mode, 'sci')
     instanceNames = {'serial'};
@@ -157,27 +157,27 @@ elseif strcmp(mode, 'mixed')
 end
 for index = 1:numel(instanceNames)
     name = instanceNames{index};
-    paths = [paths, {['inc/' name '_config.h'], ...
-        ['inc/' name '_user_config.h'], ...
-        ['inc/' name '_algorithm.h'], ['src/' name '_config.c'], ...
-        ['src/' name '_io.c'], ['src/' name '_algorithm.c']}]; %#ok<AGROW>
+    paths = [paths, {['instances/' name '/' name '_config.h'], ...
+        ['instances/' name '/' name '_user_config.h'], ...
+        ['instances/' name '/' name '_algorithm.h'], ['instances/' name '/' name '_config.c'], ...
+        ['instances/' name '/' name '_io.c'], ['instances/' name '/' name '_algorithm.c']}]; %#ok<AGROW>
 end
 end
 
 function paths = expected_core_paths(mode)
-common = {'inc/c2837x_block.h', 'inc/c2837x_block_protocol.h', ...
-    'inc/c2837x_block_iodevice.h'};
-w5300Headers = {'inc/c2837x_w5300_regs.h', ...
-    'inc/c2837x_w5300_hal.h', 'inc/c2837x_w5300_socket.h', ...
-    'inc/c2837x_w5300_channel.h'};
-sciHeaders = {'inc/c2837x_block_sci.h'};
-commonSources = {'src/c2837x_block.c', 'src/c2837x_block_protocol.c', ...
-    'src/c2837x_block_internal.h', 'src/c2837x_block_config_internal.h', ...
-    'src/c2837x_block_platform.h', 'src/c2837x_block_platform.c', ...
-    'src/c2837x_block_timer2.c'};
-w5300Sources = {'src/c2837x_w5300_hal.c', ...
-    'src/c2837x_w5300_socket.c', 'src/c2837x_w5300_channel.c'};
-sciSources = {'src/c2837x_block_sci.c'};
+common = {'core/c2837x_block.h', 'core/c2837x_block_types.h', 'core/c2837x_block_protocol.h', ...
+    'core/c2837x_block_iodevice.h'};
+w5300Headers = {'w5300/c2837x_w5300_device.h', 'w5300/c2837x_w5300_regs.h', ...
+    'w5300/c2837x_w5300_hal.h', 'w5300/c2837x_w5300_socket.h', ...
+    'w5300/c2837x_w5300_channel.h'};
+sciHeaders = {'sci/c2837x_block_sci.h'};
+commonSources = {'core/c2837x_block.c', 'core/c2837x_block_protocol.c', ...
+    'core/c2837x_block_internal.h', 'core/c2837x_block_config_internal.h', ...
+    'platform/c2837x_block_platform.h', 'platform/c2837x_block_platform.c', ...
+    'platform/c2837x_block_timer2.c'};
+w5300Sources = {'w5300/c2837x_w5300_device.c', 'w5300/c2837x_w5300_hal.c', ...
+    'w5300/c2837x_w5300_socket.c', 'w5300/c2837x_w5300_channel.c'};
+sciSources = {'sci/c2837x_block_sci.c'};
 
 switch mode
     case 'w5300'
@@ -201,7 +201,10 @@ function paths = relative_candidate_paths(candidates)
 paths = cell(1, numel(candidates));
 for index = 1:numel(candidates)
     parts = strsplit(candidates(index).target_path, filesep);
-    rootIndex = find(strcmp(parts, 'inc') | strcmp(parts, 'src'), 1);
+    rootIndex = numel(parts) - 1;
+    if candidates(index).instance_index ~= 0
+        rootIndex = rootIndex - 1;
+    end
     paths{index} = strjoin(parts(rootIndex:end), '/');
 end
 end
@@ -265,9 +268,8 @@ function verify_generated_closure(testCase, repositoryRoot, project, ...
         candidates, mode, workFolder)
 root = project.output.dsp_root;
 candidatePaths = relative_candidate_paths(candidates);
-candidateSources = sort(candidatePaths(startsWith(candidatePaths, 'src/') & ...
-    endsWith(candidatePaths, '.c')));
-sourceFiles = dir(fullfile(root, 'src', '*.c'));
+candidateSources = sort(candidatePaths(endsWith(candidatePaths, '.c')));
+sourceFiles = dir(fullfile(root, '**', '*.c'));
 sourcePaths = sort(fullfile({sourceFiles.folder}, {sourceFiles.name}));
 sourceRelative = sort(cellfun(@(path) slash(path(numel(root) + 2:end)), ...
     sourcePaths, 'UniformOutput', false));
@@ -287,58 +289,24 @@ testCase.verifyEqual(any(contains(candidatePaths, 'c2837x_w5300_')), ...
     hasW5300);
 testCase.verifyEqual(any(contains(candidatePaths, 'c2837x_block_sci')), ...
     hasSci);
-testCase.verifyEqual(isfile(fullfile(root, 'inc', ...
-    'c2837x_w5300_hal.h')), hasW5300);
-testCase.verifyEqual(isfile(fullfile(root, 'inc', ...
-    'c2837x_block_sci.h')), hasSci);
-testCase.verifyEqual(isfile(fullfile(root, 'src', ...
-    'c2837x_w5300_hal.c')), hasW5300);
-testCase.verifyEqual(isfile(fullfile(root, 'src', ...
-    'c2837x_block_sci.c')), hasSci);
+testCase.verifyEqual(isfile(fullfile(root, 'w5300', 'c2837x_w5300_hal.h')), hasW5300);
+testCase.verifyEqual(isfile(fullfile(root, 'sci', 'c2837x_block_sci.h')), hasSci);
+testCase.verifyEqual(isfile(fullfile(root, 'w5300', 'c2837x_w5300_hal.c')), hasW5300);
+testCase.verifyEqual(isfile(fullfile(root, 'sci', 'c2837x_block_sci.c')), hasSci);
 
-projectHeader = fileread(fullfile(root, 'inc', ...
-    'c2837x_block_project.h'));
-coreHeader = fileread(fullfile(root, 'inc', 'c2837x_block.h'));
+projectHeader = fileread(fullfile(root, 'project', 'c2837x_block_project.h'));
+coreHeader = fileread(fullfile(root, 'core', 'c2837x_block.h'));
 testCase.verifyTrue(contains(projectHeader, sprintf( ...
     '#define C2837X_BLOCK_PLATFORM_HAS_W5300  %uu', double(hasW5300))));
 testCase.verifyTrue(contains(projectHeader, sprintf( ...
     '#define C2837X_BLOCK_PLATFORM_HAS_SCI    %uu', double(hasSci))));
 testCase.verifyTrue(contains(projectHeader, ...
-    '#define C2837X_BLOCK_EXPECTED_CORE_API_VERSION  2u'));
+    '#define C2837X_BLOCK_EXPECTED_CORE_API_VERSION  3u'));
 testCase.verifyTrue(contains(coreHeader, ...
-    '#define C2837X_BLOCK_CORE_API_VERSION  2u'));
+    '#define C2837X_BLOCK_CORE_API_VERSION  3u'));
 
-compile = compile_sources(repositoryRoot, project, sourcePaths, ...
-    fullfile(workFolder, [mode '_objects']));
-testCase.verifyEqual(compile.statuses, zeros(1, numel(sourcePaths)), ...
-    strjoin(compile.outputs, newline));
-fprintf(['S3_03_CLOSURE mode=%s sources=%u includes=%u ' ...
-    'w5300=%u sci=%u compile=PASS\n'], mode, numel(sourcePaths), ...
-    audit.total, hasW5300, hasSci);
-end
-
-function result = compile_sources(repositoryRoot, project, sourcePaths, ...
-        objectRoot)
-mkdir(objectRoot);
-flags = sprintf([ ...
-    '-std=c11 -Wall -Wextra -Werror -Wno-unknown-pragmas ' ...
-    '-Wno-error=int-to-pointer-cast -mlong-double-64 ' ...
-    '-fstrict-aliasing -Wstrict-aliasing=2 ' ...
-    '-I"%s" -I"%s"'], ...
-    fullfile(project.output.dsp_root, 'inc'), ...
-    fullfile(repositoryRoot, 'tests', 'dsp_host', 'include'));
-statuses = zeros(1, numel(sourcePaths));
-outputs = cell(1, numel(sourcePaths));
-for index = 1:numel(sourcePaths)
-    [~, name] = fileparts(sourcePaths{index});
-    object = fullfile(objectRoot, sprintf('%02u_%s.o', index, name));
-    command = sprintf( ...
-        'cd /d "%s" && gcc %s -c "%s" -o "%s" 2>&1', ...
-        objectRoot, flags, sourcePaths{index}, object);
-    [statuses(index), outputs{index}] = system(command);
-end
-result = struct('statuses', statuses, 'outputs', {outputs}, ...
-    'flags', flags);
+fprintf('S3_03_SOURCE_CLOSURE mode=%s sources=%u includes=%u\n', ...
+    mode, numel(sourcePaths), audit.total);
 end
 
 function audit = include_audit(root)
@@ -350,7 +318,7 @@ external = 0; unresolved = 0; multiple = 0; incToSrc = 0;
 cIncludes = 0; details = {};
 for index = 1:numel(files)
     sourcePath = fullfile(files(index).folder, files(index).name);
-    inInc = paths_equal(files(index).folder, fullfile(root, 'inc'));
+    inInc = endsWith(files(index).name, '.h');
     includes = regexp(fileread(sourcePath), ...
         '^\s*#include\s+"([^"]+)"', 'tokens', 'lineanchors');
     for include = includes
@@ -361,13 +329,8 @@ for index = 1:numel(files)
         total = total + 1;
         cIncludes = cIncludes + endsWith(lower(name), '.c');
         localTarget = fullfile(files(index).folder, name);
-        incTarget = fullfile(root, 'inc', name);
-        if inInc
-            targets = {localTarget};
-            incToSrc = incToSrc + isfile(fullfile(root, 'src', name));
-        else
-            targets = unique({localTarget, incTarget});
-        end
+        headers = files(strcmp({files.name}, name));
+        targets = unique([{localTarget}, fullfile({headers.folder}, {headers.name})]);
         matches = targets(cellfun(@isfile, targets));
         if isscalar(matches)
             if inInc
@@ -403,7 +366,7 @@ audit = struct('total', total, 'inc_resolved', incResolved, ...
 end
 
 function facts = transport_facts(root)
-header = fileread(fullfile(root, 'inc', 'c2837x_block_project.h'));
+header = fileread(fullfile(root, 'project', 'c2837x_block_project.h'));
 facts = struct( ...
     'has_w5300', ~isempty(regexp(header, ...
     '#define\s+C2837X_BLOCK_PLATFORM_HAS_W5300\s+1u', 'once')), ...

@@ -1,13 +1,12 @@
 # Simulink / MEX 使用指南
 
-本文说明 Project V4 生成的 Simulink S-Function 输出、MEX 构建、块参数、
-SCI 串口生命周期、W5300/TCP 生命周期和 W5300/UDP 生命周期。传输类型由
-每个实例的 IoDevice 决定；同一个 Project 可以包含不同类型的实例。
+PIL Workbench V5 为每个算法生成独立的 Simulink S-Function。算法引用的 IoDevice 决定传输方式，支持 F28377D 的 W5300/TCP、W5300/UDP、SCI，以及 C6655 的 NDK/UDP。
 
 相关文档：
 
-- [App 项目与迁移指南](app_project_and_migration_guide.md)
-- [CCS 集成与双实例 main](ccs_integration_and_dual_instance_main.md)
+- [PIL Workbench V5 使用说明](../native/README.md)
+- [F28377D/CCS 集成](ccs_integration_and_dual_instance_main.md)
+- [C6655 固件构建与排障](c6655_integration.md)
 
 ## 1. 使用边界
 
@@ -16,10 +15,10 @@ App Generate 只生成 DSP/S-Function 文件和构建脚本，不自动运行 ME
 用于自己的模型和构建流程。
 
 SCI PC 侧使用 Windows 串口 API，当前只支持 Windows MEX 和 Simulink
-Normal mode。W5300 的构建脚本支持 Windows 和 POSIX 主机；生成的桌面
+Normal mode。网络传输的构建脚本支持 Windows 和 POSIX 主机。生成的桌面
 S-Function 仍按 Normal mode MEX 路径使用。
 
-SCI、W5300/TCP 与 W5300/UDP 都不承诺 Accelerator、Rapid Accelerator、模型代码生成或
+生成的 S-Function 都不承诺 Accelerator、Rapid Accelerator、模型代码生成或
 并行 MEX 路径。生成的 S-Function 源文件会在非 Normal mode 或非 MATLAB
 MEX 环境下拒绝不适用的调用。
 
@@ -46,10 +45,10 @@ build_<internal_name>_sfun.m
 | IoDevice | C/头文件对 |
 | --- | --- |
 | w5300_tcp | internal_name_pc_socket.c/.h |
-| w5300_udp | internal_name_pc_udp.c/.h |
+| W5300/UDP、NDK/UDP | internal_name_pc_udp.c/.h |
 | sci | internal_name_pc_serial.c/.h |
 
-W5300/TCP 实例使用 pc_socket，W5300/UDP 实例使用 pc_udp，SCI 实例使用
+W5300/TCP 实例使用 pc_socket，UDP 实例使用 pc_udp，SCI 实例使用
 pc_serial。每个实例有自己的
 sfun、配置、协议和 PcError 文件；公共 DSP/PC 代码不会通过运行时共享一
 个未声明的 transport context。
@@ -78,7 +77,7 @@ SCI 实例的源文件为：
 <internal_name>_protocol.c
 ~~~
 
-W5300/UDP 实例的源文件为：
+W5300/UDP 和 NDK/UDP 实例的源文件为：
 
 ~~~text
 <internal_name>_sfun.c
@@ -111,7 +110,7 @@ W5300/UDP 实例的源文件为：
 ~~~
 
 CONNECT_TIMEOUT_MS 用于 W5300/TCP 的连接流程。SCI 串口打开和配置不是 TCP
-connect；W5300/UDP 的 socket connect 也不是远端握手，不应把该宏描述为 UDP
+connect；UDP 的 socket connect 也不是远端握手，不应把该宏描述为 UDP
 reachability handshake。UDP 的远端启动确认由 `SIM_START -> RESPONSE` 使用
 现有 `STEP_TIMEOUT_MS` 完成。三个宏都继续保留在每个生成的 user config 中，
 并由对应传输的协议生命周期使用；它们是固定毫秒值，不会根据 Baud 或 payload
@@ -130,16 +129,15 @@ ssSetNumSFcnParams(S, 0)
 网络地址、TCP port 和 socket 来自生成的实例配置，不在块参数对话框中动态
 输入。更改这些配置后，应回到 App Preview/Generate，再重新构建对应 MEX。
 
-### W5300/UDP
+### UDP
 
-W5300/UDP S-Function 同样使用零个参数：
+W5300/UDP 和 NDK/UDP 的 S-Function 都使用零个参数：
 
 ~~~text
 ssSetNumSFcnParams(S, 0)
 ~~~
 
-DSP IP、UDP port 和 socket 来自生成的 Project/instance config，不在块参数
-对话框中输入。PC local UDP port 不属于 Project，也不作为运行时参数保存。
+DSP IP 和 UDP 端口来自生成配置。W5300 的硬件 Socket 在对应 IoDevice 中配置。PC 本地 UDP 端口由操作系统分配。
 更改 UDP 网络或 instance 设置后，应回到 App Preview/Generate，再重新构建
 对应 MEX。
 
@@ -157,7 +155,7 @@ ssSetSFcnParamTunable(S, 0, 0)
 只表示 Windows 主机上的 COM 号，例如 COM3 使用数值 3；不要填写字符串
 COM3，也不要填写 DSP 端的 SCI 模块名。
 
-COM Port Number 是 S-Function 运行时参数，不属于 Project V4 的 iodevice
+COM Port Number 是 S-Function 运行时参数，不属于 V5 的 IoDevice
 字段，不写入 DSP descriptor、generated config 或 Interface Hash。修改 COM
 号不会改变生成文件、接口 hash 或 DSP 代码，也不要求重新构建同一个 MEX；
 它只影响本次 MEX 会话打开的 PC 串口。
@@ -174,6 +172,8 @@ Simulink 模型的端口必须与本次 Generate 的 Interface Hash 对应；改
 
 sample_time_sec 属于实例运行配置，不参与 Interface Hash。改变采样时间
 仍应重新 Generate 并更新模型配置，确保模型调度与 DSP/PC 会话预期一致。
+
+PIL 块应位于代数环之外。求解器可能在同一仿真时刻多次求值，而每次调用 `mdlOutputs` 都会让 DSP 执行一步。
 
 ## 6. SCI 串口生命周期
 
@@ -214,11 +214,11 @@ PC 串口地址使用 Windows 的设备形式 \\\\.\\COM<number>。串口打开�
 SIM_STOP，不等待响应；随后销毁上下文、关闭串口并清理资源。Terminate
 路径不建立新的连接，也不执行重连。
 
-## 7. W5300/UDP 生命周期与 wire 合同
+## 7. UDP 生命周期与 wire 合同
 
 ### mdlStart
 
-W5300/UDP 的启动顺序为：
+两种 UDP 传输使用相同的启动顺序：
 
 1. 创建 UDP socket（`SOCK_DGRAM`）；
 2. 不绑定固定 PC local port，由 OS 分配 ephemeral local port；
@@ -226,7 +226,7 @@ W5300/UDP 的启动顺序为：
 4. 发送一次 `SIM_START`，等待合法 `RESPONSE`；
 5. 确认 Interface Hash/协议版本，将 step 初始化为 0。
 
-DSP 从 W5300 UDP PACKET-INFO 学习 SIM_START 的 source IP 和 source port。
+DSP 从接收报文中读取源 IP 和端口。W5300 从 UDP PACKET-INFO 获取，C6655 从 NDK `recvfrom` 获取。
 合法 SIM_START 被 Core 接受后，该 endpoint 成为 session peer；active session
 只接受相同 IP+port 的 Datagram。其他 sender 的 Datagram 会被完整消费并静默
 丢弃，不抢占 peer、不刷新 Core timeout，也不发送 RESPONSE。旧 session 结束
@@ -254,13 +254,9 @@ V1 UDP 生命周期为：
 SIM_START -> RESPONSE -> INPUT_DATA -> OUTPUT_DATA -> SIM_STOP
 ~~~
 
-`mdlTerminate` 只 best-effort 发送一次 `SIM_STOP`，不等待 UDP ACK、不 retry、
-不 retransmit。SIM_STOP 丢失时，DSP 依靠现有 interaction timeout 清理 session；
-UDP 不新增 ACK/NAK、retry、retransmission、reorder buffer、duplicate suppression、
-heartbeat、keepalive、automatic reconnect/resume、peer takeover 或 IP
-fragmentation based larger-frame support。
+### UDP 停止与超时
 
-### UDP timeout 与失败边界
+`mdlTerminate` 尽力发送一次 `SIM_STOP`。如果 `SIM_STOP` 丢失，或 Host 因收不到输出而关闭会话，DSP 要等 `INTERACTION_TIMEOUT` 才释放旧 peer。默认 Host 步进超时为 1 秒，DSP 会话空闲超时为 5 秒。立即重跑可能因新源端口被旧会话忽略而握手失败，等旧会话超时后再启动。
 
 `CONNECT_TIMEOUT_MS`、`STEP_TIMEOUT_MS` 和 `TERMINATE_TIMEOUT_MS` 仍存在，
 但 `CONNECT_TIMEOUT_MS` 不表示 UDP remote handshake；UDP 的 reachability 由
@@ -275,7 +271,7 @@ SIM_START/RESPONSE 后从 step 0 开始；mdlOutputs 交换 INPUT_DATA 和
 OUTPUT_DATA；mdlTerminate 在终止截止时间内尽力发送 SIM_STOP，然后关闭
 连接和清理上下文。
 
-W5300/TCP、W5300/UDP 与 SCI 共用协议版本、Interface Hash、payload 检查和
+TCP、UDP 与 SCI 共用协议版本、Interface Hash、payload 检查和
 step 序列语义，但使用不同的 PC transport 文件和连接初始化流程。
 
 ## 9. 波特率、LSPCLK 和错误诊断
@@ -356,7 +352,7 @@ Update Diagram 只做静态的 block parameter、port、sample-time 等配置检
 实例配置；SCI 块各自提供自己的 COM Port Number。多个 SCI 块不能通过
 填写同一个 COM 号来实现资源共享。
 
-当更新 App 项目、I/O、算法、SCI 设置或 W5300 设置时：
+当更新项目的接口、算法或传输配置时：
 
 1. 在 App 中 Preview 并解决验证错误；
 2. Generate 新的 DSP/S-Function 输出；

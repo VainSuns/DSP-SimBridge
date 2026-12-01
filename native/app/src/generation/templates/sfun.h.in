@@ -1,0 +1,43 @@
+#ifndef @GUARD@
+#define @GUARD@
+
+#include "simstruc.h"
+#include "@NAME@_sfun_config.h"
+#include "@NAME@_protocol.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct
+{
+@OUTPUT_TEMP@} @TYPED@SfunOutputTemp;
+
+typedef struct
+{
+    @TYPED@PcSocket socket;
+    @TYPED@PcError error;
+    uint32_t step_index;
+    int session_started;
+    uint8_t tx_frame[@MACRO@_HEADER_SIZE + @MACRO@_SFUN_INPUT_PAYLOAD_OCTETS];
+    uint8_t rx_payload[@MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS];
+    @TYPED@SfunOutputTemp output_temp;
+} @TYPED@SfunContext;
+
+@TYPED@SfunContext *@NAME@_sfun_create_context(void);
+void @NAME@_sfun_destroy_context(@TYPED@SfunContext *context);
+int @NAME@_sfun_setup_input_ports(SimStruct *S);
+int @NAME@_sfun_setup_output_ports(SimStruct *S);
+int @NAME@_sfun_pack_input_payload(SimStruct *S, uint32_t step_index,
+    uint8_t *payload, @TYPED@PcError *error);
+int @NAME@_sfun_decode_output_payload(const uint8_t *payload,
+    uint32_t expected_step,
+    @TYPED@SfunOutputTemp *temporary, @TYPED@PcError *error);
+int @NAME@_sfun_commit_output_ports(SimStruct *S,
+    const @TYPED@SfunOutputTemp *temporary, @TYPED@PcError *error);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* @GUARD@ */

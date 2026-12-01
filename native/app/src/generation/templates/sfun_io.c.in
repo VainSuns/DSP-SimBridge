@@ -1,0 +1,60 @@
+#include "simstruc.h"
+#include "@NAME@_sfun_config.h"
+#include "@NAME@_sfun.h"
+
+#include <string.h>
+
+@ENDIAN_HELPERS@int @NAME@_sfun_setup_input_ports(SimStruct *S)
+{
+    if (!ssSetNumInputPorts(S, @MACRO@_SFUN_INPUT_PORT_COUNT)) {
+        return -1;
+    }
+@INPUT_PORTS@    return 0;
+}
+
+int @NAME@_sfun_setup_output_ports(SimStruct *S)
+{
+    if (!ssSetNumOutputPorts(S, @MACRO@_SFUN_OUTPUT_PORT_COUNT)) {
+        return -1;
+    }
+@OUTPUT_PORTS@    return 0;
+}
+
+int @NAME@_sfun_pack_input_payload(SimStruct *S, uint32_t step_index,
+    uint8_t *payload, @TYPED@PcError *error)
+{
+@INPUT_SIGNALS@    @NAME@_sfun_write_le32(payload, step_index);
+@PACK@    return 0;
+}
+
+int @NAME@_sfun_decode_output_payload(const uint8_t *payload,
+    uint32_t expected_step,
+    @TYPED@SfunOutputTemp *temporary, @TYPED@PcError *error)
+{
+    uint32_t actual_step;
+    error->available = @MACRO@_PC_ERROR_HAS_EXPECTED_TYPE |
+        @MACRO@_PC_ERROR_HAS_ACTUAL_TYPE;
+    error->expected_type = @MACRO@_TYPE_OUTPUT_DATA;
+    error->actual_type = @MACRO@_TYPE_OUTPUT_DATA;
+    actual_step = @NAME@_sfun_read_le32(payload);
+    if (actual_step != expected_step) {
+        error->kind = @MACRO@_PC_ERROR_STEP_INDEX;
+        error->stage = "decode_output";
+        error->available |= @MACRO@_PC_ERROR_HAS_EXPECTED_LENGTH |
+            @MACRO@_PC_ERROR_HAS_ACTUAL_LENGTH |
+            @MACRO@_PC_ERROR_HAS_EXPECTED_STEP |
+            @MACRO@_PC_ERROR_HAS_ACTUAL_STEP;
+        error->expected_length = @MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS;
+        error->actual_length = @MACRO@_SFUN_OUTPUT_PAYLOAD_OCTETS;
+        error->expected_step = expected_step;
+        error->actual_step = actual_step;
+        return -1;
+    }
+@DECODE@    return 0;
+}
+
+int @NAME@_sfun_commit_output_ports(SimStruct *S,
+    const @TYPED@SfunOutputTemp *temporary, @TYPED@PcError *error)
+{
+@OUTPUT_SIGNALS@@COMMIT@    return 0;
+}

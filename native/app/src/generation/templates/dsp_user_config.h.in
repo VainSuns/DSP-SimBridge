@@ -1,0 +1,9 @@
+#ifndef @GUARD@
+#define @GUARD@
+
+/* USER-EDITABLE FILE */
+
+#define INTERACTION_TIMEOUT  5000u
+#define TRANSFER_TIMEOUT     1000u
+
+#endif /* @GUARD@ */

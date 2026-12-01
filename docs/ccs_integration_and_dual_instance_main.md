@@ -1,47 +1,45 @@
-# CCS 集成与双实例 main 使用指南
+# F28377D 的 CCS 集成与双实例入口
 
-本文说明如何把 Project V4 生成的 DSP 输出加入 Code Composer Studio
-工程，并在目标板上启动一个或多个实例。当前 DSP 输出支持 W5300/TCP、
-W5300/UDP、SCI/串口以及三者的混合；实际生成文件由工程中存在的 IoDevice
-类型决定。
-
-本文只描述代码集成和用户责任；CCS 编译、下载、目标板运行和双实例实机收发
-由用户工程负责。
+将 PIL Workbench V5 生成的 F28377D 源码加入现有 CPU1 板级 CCS 工程。W5300/TCP、W5300/UDP 和 SCI 按板卡实际使用的 IoDevice 生成。C6655 固件使用 [独立构建脚本](c6655_integration.md)。
 
 ## 1. 生成输出与编译边界
 
-在 App 中设置 DSP Output Root 并点击 Generate 后，输出根目录包含：
+在 PIL Workbench 中生成文件后，每块板对应的 `target_<id>` 目录包含以下内容。
 
 ~~~text
-<dsp_root>/
-  inc/
-  src/
+<dsp_root>/target_<id>/
+  sources.json
+  compiler.opt
+  core/
+  platform/
+  w5300/        # 按需
+  sci/          # 按需
+  project/
+  instances/<internal_name>/
 ~~~
 
-将本次 Generate 得到的 inc 和 src 加入 CCS 工程。不要同时加入旧 Generate
-目录中的同名核心文件，也不要把多个实例目录中的同一公共源文件重复编译。
-每个生成的 C 源文件在一个 CCS 工程中只编译一次。
+以本次生成的 `sources.json` 加入 C 源文件，按 `compiler.opt` 设置 ABI 和包含路径。每个公共源文件只加入一次。旧输出可能留在磁盘上，使用本次清单可避免编入旧实例或同名核心文件。
 
 公共 DSP 文件始终存在：
 
 ~~~text
-inc/c2837x_block.h
-inc/c2837x_block_protocol.h
-inc/c2837x_block_iodevice.h
-src/c2837x_block.c
-src/c2837x_block_protocol.c
-src/c2837x_block_internal.h
-src/c2837x_block_config_internal.h
-src/c2837x_block_platform.h
-src/c2837x_block_platform.c
-src/c2837x_block_timer2.c
+core/c2837x_block.h
+core/c2837x_block_protocol.h
+core/c2837x_block_iodevice.h
+core/c2837x_block.c
+core/c2837x_block_protocol.c
+core/c2837x_block_internal.h
+core/c2837x_block_config_internal.h
+platform/c2837x_block_platform.h
+platform/c2837x_block_platform.c
+platform/c2837x_block_timer2.c
 ~~~
 
 工程描述文件始终由生成器提供：
 
 ~~~text
-inc/c2837x_block_project.h
-src/c2837x_block_project.c
+project/c2837x_block_project.h
+project/c2837x_block_project.c
 ~~~
 
 ### W5300 条件文件
@@ -49,25 +47,27 @@ src/c2837x_block_project.c
 只要工程中存在 W5300/TCP 或 W5300/UDP 实例，就会生成共享 W5300 文件：
 
 ~~~text
-inc/c2837x_w5300_regs.h
-inc/c2837x_w5300_hal.h
-inc/c2837x_w5300_socket.h
-src/c2837x_w5300_hal.c
-src/c2837x_w5300_socket.c
+w5300/c2837x_w5300_regs.h
+w5300/c2837x_w5300_device.h
+w5300/c2837x_w5300_device.c
+w5300/c2837x_w5300_hal.h
+w5300/c2837x_w5300_socket.h
+w5300/c2837x_w5300_hal.c
+w5300/c2837x_w5300_socket.c
 ~~~
 
 只有存在 W5300/TCP 实例时才生成 TCP channel：
 
 ~~~text
-inc/c2837x_w5300_channel.h
-src/c2837x_w5300_channel.c
+w5300/c2837x_w5300_channel.h
+w5300/c2837x_w5300_channel.c
 ~~~
 
 只有存在 W5300/UDP 实例时才生成 UDP channel：
 
 ~~~text
-inc/c2837x_w5300_udp_channel.h
-src/c2837x_w5300_udp_channel.c
+w5300/c2837x_w5300_udp_channel.h
+w5300/c2837x_w5300_udp_channel.c
 ~~~
 
 ### SCI 条件文件
@@ -75,8 +75,8 @@ src/c2837x_w5300_udp_channel.c
 只要工程中存在 SCI 实例，还会生成：
 
 ~~~text
-inc/c2837x_block_sci.h
-src/c2837x_block_sci.c
+sci/c2837x_block_sci.h
+sci/c2837x_block_sci.c
 ~~~
 
 因此 SCI-only 工程不应从旧 W5300 工程手工带入 W5300 源文件；TCP-only、
@@ -89,11 +89,11 @@ UDP-only、TCP+UDP、UDP+SCI 和 TCP+UDP+SCI 工程分别只加入本次 Generat
 每个实例都生成配置、用户配置、算法头文件和 I/O 文件：
 
 ~~~text
-inc/<internal_name>_config.h
-inc/<internal_name>_user_config.h
-inc/<internal_name>_algorithm.h
-src/<internal_name>_config.c
-src/<internal_name>_io.c
+instances/<internal_name>/<internal_name>_config.h
+instances/<internal_name>/<internal_name>_user_config.h
+instances/<internal_name>/<internal_name>_algorithm.h
+instances/<internal_name>/<internal_name>_config.c
+instances/<internal_name>/<internal_name>_io.c
 ~~~
 
 当前支持三种 algorithm mode：
@@ -108,7 +108,7 @@ src/<internal_name>_io.c
 
 external_copy 和 external_reference 都要求 source_path 指向可读取的用户
 外部 C 源。generated_example 和 external_copy 生成
-src/<internal_name>_algorithm.c；external_reference 不生成该实例的
+instances/<internal_name>/<internal_name>_algorithm.c；external_reference 不生成该实例的
 algorithm source。三种 mode 的配置和 I/O 文件仍使用同一次 Generate 的版本。
 
 ## 2. CCS 工程设置
@@ -117,17 +117,19 @@ algorithm source。三种 mode 的配置和 I/O 文件仍使用同一次 Generat
 生成输出的公共 include 根为：
 
 ~~~text
-<dsp_root>/inc
+target_<id>/core
+target_<id>/platform
+target_<id>/project
+target_<id>/w5300    # 按需
+target_<id>/sci      # 按需
+target_<id>/instances/<internal_name>
 ~~~
 
-平台源文件会从其所在的 src 目录包含内部头文件；通常不需要把整个 src
-目录作为公共 include 路径。需要同时加入目标工程实际使用的 TI device
+头文件与源文件位于同一模块；按生成的 compiler.opt 配置包含路径。需要同时加入目标工程实际使用的 TI device
 support/bitfield 头文件与库，并确保 F28x_Project.h 和对应外设寄存器定义
 可见。
 
-本生成器的核心 API 使用 EABI/COFFABI 合同和 API version 2。ABI 必须与
-Project V4 和 CCS 工程的编译设置一致；不要混用不同 ABI 或另一份旧版
-核心头文件。
+V5 使用 DSP Core API 3。CCS 工程的 EABI/COFFABI 设置须与该 Target 一致。升级旧工程时整体重新生成并编译 DSP 文件。
 
 ## 3. main 的调用顺序
 
@@ -226,10 +228,7 @@ App 能力文件只保证生成配置在目标能力范围内，不会验证目�
 | W5300/TCP 或 W5300/UDP + SCI | 对应 W5300 文件与 SCI 文件 | 按生成配置启用 W5300/网络与 SCI |
 | W5300/TCP + W5300/UDP + SCI | W5300 common、TCP channel、UDP channel、SCI | 共享一次 W5300/网络并初始化 SCI |
 
-网络字段在 Project V4 中始终存在，但 SCI-only 工程不会因这些字段被用于
-SCI 运行时；App 只在有任意 W5300 实例时执行网络语义验证和 W5300 reserved
-resource validation。TCP 与 UDP instance channel/IoDevice Ops 保持静态私有
-绑定，不共享一个 instance state。
+W5300 的网络配置属于板卡上的 W5300 外设。TCP 和 UDP 共用该外设的硬件 Socket 池，每个 IoDevice 的 Socket 和会话状态各自独立。
 
 ## 7. 双实例注意事项
 
@@ -248,7 +247,7 @@ loop:
     C2837xBlock_Run(instance_B)
 ~~~
 
-现有 [dual_instance_main.c](examples/dual_instance_main.c) 是仓库中的双
+现有 [双实例 main](../examples/f28377d/dual_instance/main.c) 是仓库中的双
 W5300/TCP 示例，可用于理解 main 的调用顺序。W5300/UDP 或混合工程应以本次
 Generate 的 c2837x_block_project.h/.c 和实例符号为准，不要照抄旧实例名
 或旧传输初始化代码。
@@ -272,9 +271,9 @@ heartbeat、keepalive、peer takeover 或 IP fragmentation based larger-frame
 
 在下载前确认：
 
-- 只使用同一次 Generate 的 inc/src 文件；
+- 只使用同一次 Generate 的模块和实例文件；
 - 公共核心和 project C 文件没有重复编译；
-- 工程 ABI 与 Project V4 一致；
+- 工程 ABI 与该 Target 的 `compiler.opt` 一致；
 - F28x_Project.h、TI device support 和链接文件来自目标工程；
 - SCI descriptor 的 module、RX/TX GPIO、baud 和 CTRL 电平与硬件一致；
 - 混合工程同时包含本次 Generate 列出的 TCP、UDP、SCI 条件文件；W5300 common

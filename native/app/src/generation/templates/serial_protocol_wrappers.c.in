@@ -1,0 +1,65 @@
+static void @NAME@_protocol_error_reset(c2837x_pc_error_t *error,
+    const char *stage)
+{
+    uint32_t available = error != NULL ? error->available : 0u;
+    uint32_t com_number = error != NULL ? error->com_number : 0u;
+    c2837x_pc_error_reset(error, "@NAME@", stage);
+    if ((available & C2837X_PC_ERROR_HAS_COM_NUMBER) != 0u) {
+        c2837x_pc_error_set_com_and_actual_baud(error, com_number, @BAUD@u,
+            @ACTUAL_BAUD@);
+    }
+}
+
+static int @NAME@_pc_serial_deadline_start(
+    const c2837x_pc_serial_t *serial, uint32_t timeout_ms,
+    c2837x_pc_serial_deadline_t *deadline, c2837x_pc_error_t *error)
+{
+    c2837x_pc_serial_error_t serial_error;
+    int status;
+    status = c2837x_pc_serial_deadline_start(serial, timeout_ms,
+        deadline, &serial_error);
+    if (status != 0) {
+        c2837x_pc_serial_error_to_pc_error(&serial_error, "@NAME@", NULL,
+            @BAUD@u, error);
+        c2837x_pc_error_set_com_and_actual_baud(error,
+            serial != NULL ? serial->com_number : 0u, @BAUD@u, @ACTUAL_BAUD@);
+    }
+    return status;
+}
+
+static int @NAME@_pc_serial_send_all_until(c2837x_pc_serial_t *serial,
+    const uint8_t *data, uint32_t length,
+    const c2837x_pc_serial_deadline_t *deadline, c2837x_pc_error_t *error)
+{
+    c2837x_pc_serial_error_t serial_error;
+    int status;
+    c2837x_pc_serial_error_reset(&serial_error, "serial_write");
+    status = c2837x_pc_serial_send_all_until(serial, data, length,
+        deadline, &serial_error);
+    if (status != 0) {
+        c2837x_pc_serial_error_to_pc_error(&serial_error, "@NAME@", NULL,
+            @BAUD@u, error);
+        c2837x_pc_error_set_com_and_actual_baud(error,
+            serial != NULL ? serial->com_number : 0u, @BAUD@u, @ACTUAL_BAUD@);
+    }
+    return status;
+}
+
+static int @NAME@_pc_serial_recv_exact_until(c2837x_pc_serial_t *serial,
+    uint8_t *data, uint32_t length,
+    const c2837x_pc_serial_deadline_t *deadline, c2837x_pc_error_t *error)
+{
+    c2837x_pc_serial_error_t serial_error;
+    int status;
+    c2837x_pc_serial_error_reset(&serial_error, "serial_read");
+    status = c2837x_pc_serial_recv_exact_until(serial, data, length,
+        deadline, &serial_error);
+    if (status != 0) {
+        c2837x_pc_serial_error_to_pc_error(&serial_error, "@NAME@", NULL,
+            @BAUD@u, error);
+        c2837x_pc_error_set_com_and_actual_baud(error,
+            serial != NULL ? serial->com_number : 0u, @BAUD@u, @ACTUAL_BAUD@);
+    }
+    return status;
+}
+

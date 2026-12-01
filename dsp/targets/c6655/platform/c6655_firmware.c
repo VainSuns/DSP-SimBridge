@@ -1,0 +1,111 @@
+#include "c6655_firmware.h"
+#include "c6655_network.h"
+#include "c6655_network_config.h"
+#include <xdc/runtime/Error.h>
+#include <ti/sysbios/BIOS.h>
+#include <ti/sysbios/knl/Task.h>
+#include <ti/sysbios/knl/Semaphore.h>
+#include <ti/sysbios/knl/Clock.h>
+static C6655Pil *runner;
+static C6655NdkWait *network_wait;
+static Task_Handle pil_task_handle, network_task_handle;
+static Semaphore_Handle started, stopped;
+static volatile int network_finished, cycle_result;
+
+static void dispose(void)
+{
+    if (pil_task_handle) Task_delete(&pil_task_handle);
+    if (network_task_handle) Task_delete(&network_task_handle);
+    if (started) Semaphore_delete(&started);
+    if (stopped) Semaphore_delete(&stopped);
+    runner = 0;
+    network_wait = 0;
+}
+void c6655_firmware_idle(void)
+{
+    /* The network Task cannot delete its own object or stack. */
+    if (network_finished) {
+        dispose();
+        network_finished = 0;
+    }
+}
+static void network_opened(void *context)
+{
+    C6655Pil *pil = (C6655Pil *)context;
+    cycle_result = 0;
+    pil->running = 1;
+    Semaphore_post(started);
+}
+static void network_closing(void *context)
+{
+    C6655Pil *pil = (C6655Pil *)context;
+    pil->running = 0;
+    fdSelectAbort((HANDLE)pil_task_handle);
+    Semaphore_pend(stopped, BIOS_WAIT_FOREVER);
+    if (cycle_result < 0) c6655_network_request_stop();
+}
+static void network_stopped(void *context)
+{
+    ((C6655Pil *)context)->running = 0;
+    network_finished = 1;
+}
+static C6655NetworkHooks network_hooks = {
+    network_opened, network_closing, network_stopped, 0
+};
+static void pil_task(UArg a0, UArg a1)
+{
+    (void)a0; (void)a1;
+    for (;;) {
+        int opened = 0, result = 0;
+        Semaphore_pend(started, BIOS_WAIT_FOREVER);
+        while (runner->running && !(opened = fdOpenSession(TaskSelf())))
+            Task_sleep((100000u + Clock_tickPeriod - 1u) / Clock_tickPeriod);
+        if (opened) {
+            result = c6655_pil_run(runner);
+            fdCloseSession(TaskSelf());
+            c6655_ndk_wait_reset(network_wait);
+        }
+        /* A stop request can preempt this Task; acknowledge before requesting it. */
+        cycle_result = result;
+        Semaphore_post(stopped);
+        if (result < 0 && runner->running) c6655_network_request_stop();
+    }
+}
+int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network)
+{
+    Error_Block error;
+    Task_Params params;
+    Uint16 i, j;
+    if (runner || !network || !network->channels || !network->poll || !network->retry ||
+        !network->count || network->count > C6655_NDK_CHANNEL_LIMIT ||
+        !pil || pil->count != network->count || network->time_us != pil->time_us ||
+        pil->time_us != c2837x_block_time_us || pil->wait != c6655_ndk_wait ||
+        pil->wait_context != network || c6655_pil_init(pil) < 0) return -1;
+    for (i = 0; i < network->count; ++i) {
+        if (!network->channels[i] || !network->channels[i]->port) return -1;
+        for (j = 0; j < i; ++j)
+            if (network->channels[i]->port == network->channels[j]->port) return -1;
+    }
+    if (c6655_board_init()) return -2;
+    runner = pil;
+    network_wait = network;
+    network_hooks.context = pil;
+    Error_init(&error);
+    started = Semaphore_create(0, 0, &error);
+    stopped = Semaphore_create(0, 0, &error);
+    if (!started || !stopped) goto fail;
+    Task_Params_init(&params);
+    params.priority = 5;
+    params.stackSize = 32768;
+    pil_task_handle = Task_create(pil_task, &params, &error);
+    if (!pil_task_handle) goto fail;
+    params.priority = 8;
+    params.arg0 = (UArg)&network_hooks;
+    network_task_handle = Task_create(c6655_network_task, &params, &error);
+    if (!network_task_handle) goto fail;
+    BIOS_start();
+    return -4;
+fail:
+    dispose();
+    return -3;
+}

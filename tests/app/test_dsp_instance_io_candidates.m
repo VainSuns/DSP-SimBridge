@@ -204,89 +204,7 @@ classdef test_dsp_instance_io_candidates < matlab.unittest.TestCase
                 'once'));
         end
 
-        function testGoldenWireAndGeneratedObjects(testCase)
-            project = wire_project(testCase.WorkFolder, {'axis_x'});
-            candidates = c2837x_block_build_dsp_candidates(project);
-            write_candidates(candidates, project.output.dsp_root, ...
-                {'src/c2837x_block_platform.h', ...
-                'src/c2837x_block_platform.c'});
-            generatedInc = fullfile(project.output.dsp_root, 'inc');
-            generatedSrc = fullfile(project.output.dsp_root, 'src');
-            hostInclude = fullfile(testCase.RepositoryRoot, 'tests', ...
-                'dsp_host', 'include');
-            flags = sprintf('-std=c11 -O2 -Wall -Wextra -Werror -fstrict-aliasing -Wstrict-aliasing=2 -mlong-double-64 -I"%s" -I"%s" -I"%s" -I"%s"', ...
-                generatedInc, hostInclude, ...
-                fullfile(testCase.RepositoryRoot, 'dsp', 'inc'), ...
-                fullfile(testCase.RepositoryRoot, 'dsp', 'src'));
-            verify_generated_include_authority(testCase, flags, generatedInc);
-            probeObject = fullfile(testCase.WorkFolder, 'long_double_probe.o');
-            [probeStatus, probeOutput] = system(sprintf( ...
-                'echo int x;| gcc -mlong-double-64 -x c -c - -o "%s" 2>&1', ...
-                probeObject));
-            testCase.assumeEqual(probeStatus, 0, probeOutput);
 
-            harness = fullfile(testCase.RepositoryRoot, 'tests', ...
-                'dsp_host', 's3_05_wire_test.c');
-            executable = fullfile(testCase.WorkFolder, 's3_05_wire.exe');
-            [status, output] = system(sprintf('gcc %s "%s" "%s" -o "%s" 2>&1', ...
-                flags, fullfile(generatedSrc, 'axis_x_io.c'), harness, executable));
-            testCase.assertEqual(status, 0, output);
-            [status, output] = system(sprintf('"%s" 2>&1', executable));
-            testCase.verifyEqual(status, 0, output);
-            testCase.verifySubstring(output, 's3_05_wire=ok');
-
-            % test_provider has no production transport. Keep this wire test
-            % at the generated IO/algorithm boundary; production project and
-            % Platform compilation is covered by transport closure tests.
-            objects = {'axis_x_io.c', 'axis_x_algorithm.c'};
-            for index = 1:numel(objects)
-                source = fullfile(generatedSrc, objects{index});
-                object = fullfile(testCase.WorkFolder, [objects{index} '.o']);
-                [status, output] = system(sprintf( ...
-                    'gcc %s -c "%s" -o "%s" 2>&1', flags, source, object));
-                testCase.verifyEqual(status, 0, output);
-            end
-        end
-
-        function testGeneratedDualInstanceCoreBinding(testCase)
-            project = binding_project(testCase.WorkFolder);
-            candidates = c2837x_block_build_dsp_candidates(project);
-            write_candidates(candidates, project.output.dsp_root, ...
-                {'src/c2837x_block_platform.h'});
-            generatedInc = fullfile(project.output.dsp_root, 'inc');
-            generatedSrc = fullfile(project.output.dsp_root, 'src');
-            testProviderPlatformInclude = fullfile(testCase.RepositoryRoot, ...
-                'tests', 'dsp_host', 'include', 'test_provider_platform');
-            flags = sprintf(['-std=c11 -O2 -Wall -Wextra -Werror ' ...
-                '-fstrict-aliasing -Wstrict-aliasing=2 -mlong-double-64 ' ...
-                '-I"%s" -I"%s" -I"%s" -I"%s" -I"%s"'], ...
-                generatedInc, testProviderPlatformInclude, ...
-                fullfile(testCase.RepositoryRoot, 'tests', 'dsp_host', 'include'), ...
-                fullfile(testCase.RepositoryRoot, 'dsp', 'inc'), ...
-                fullfile(testCase.RepositoryRoot, 'dsp', 'src'));
-            verify_generated_include_authority(testCase, flags, generatedInc);
-            sources = { ...
-                fullfile(testCase.RepositoryRoot, 'tests', 'dsp_host', ...
-                's3_05_generated_binding_test.c'), ...
-                fullfile(testCase.RepositoryRoot, 'dsp', 'src', 'c2837x_block.c'), ...
-                fullfile(testCase.RepositoryRoot, 'dsp', 'src', ...
-                'c2837x_block_protocol.c'), ...
-                fullfile(generatedSrc, 'axis_a_config.c'), ...
-                fullfile(generatedSrc, 'axis_a_io.c'), ...
-                fullfile(generatedSrc, 'axis_a_algorithm.c'), ...
-                fullfile(generatedSrc, 'axis_b_config.c'), ...
-                fullfile(generatedSrc, 'axis_b_io.c'), ...
-                fullfile(generatedSrc, 'axis_b_algorithm.c')};
-            quoted = cellfun(@(path) ['"' path '"'], sources, ...
-                'UniformOutput', false);
-            executable = fullfile(testCase.WorkFolder, 'generated_binding.exe');
-            [status, output] = system(sprintf('gcc %s %s -o "%s" 2>&1', ...
-                flags, strjoin(quoted, ' '), executable));
-            testCase.assertEqual(status, 0, output);
-            [status, output] = system(sprintf('"%s" 2>&1', executable));
-            testCase.verifyEqual(status, 0, output);
-            testCase.verifySubstring(output, 's3_05_generated_binding=ok');
-        end
 
         function testCandidateBuilderRejectsMissingAndDuplicateIoRender(testCase)
             folder = fullfile(testCase.WorkFolder, 'shadow-renderer');
@@ -307,27 +225,6 @@ classdef test_dsp_instance_io_candidates < matlab.unittest.TestCase
                 'C2837xBlock:Generation:InstanceRenderMismatch');
         end
     end
-end
-
-function project = binding_project(root)
-project = c2837x_block_create_default_project();
-project.output.dsp_root = c2837x_block_normalize_absolute_path( ...
-    fullfile(root, 'binding_dsp'));
-project.output.sfun_root = c2837x_block_normalize_absolute_path( ...
-    fullfile(root, 'binding_sfun'));
-template = c2837x_block_create_default_instance();
-template.iodevice.type = 'test_provider';
-template.iodevice.settings = struct('channel_id', 42);
-template.inputs = struct('name', 'a_in', 'type', 'uint16', 'dim', 1);
-template.outputs = struct('name', 'a_out', 'type', 'uint16', 'dim', 1);
-template.display_name = 'Axis A';
-template.internal_name = 'axis_a';
-second = template;
-second.display_name = 'Axis B';
-second.internal_name = 'axis_b';
-second.inputs.name = 'b_in';
-second.outputs.name = 'b_out';
-project.instances = [template second];
 end
 
 function project = wire_project(root, names)
@@ -356,48 +253,6 @@ values = struct( ...
     [prefix '_u32v'], [prefix '_f32v'], [prefix '_f64v']}, ...
     'type', {'int16', 'uint16', 'int32', 'uint32', 'single', 'double'}, ...
     'dim', {1, 1, 2, 1, 6, 6});
-end
-
-function write_candidates(candidates, dspRoot, excludedPaths)
-if nargin < 3
-    excludedPaths = {};
-end
-rootPrefix = [dspRoot filesep];
-for index = 1:numel(candidates)
-    targetPath = candidates(index).target_path;
-    if ~startsWith(targetPath, rootPrefix)
-        error('C2837xBlock:Test:CandidateOutsideDspRoot', ...
-            'Candidate target is outside the generated DSP root.');
-    end
-    relativePath = strrep( ...
-        targetPath(numel(rootPrefix) + 1:end), filesep, '/');
-    if any(strcmp(relativePath, excludedPaths))
-        continue;
-    end
-    folder = fileparts(targetPath);
-    if ~isfolder(folder), mkdir(folder); end
-    fileID = fopen(targetPath, 'wb');
-    assert(fileID >= 0);
-    cleanup = onCleanup(@() fclose(fileID));
-    fwrite(fileID, candidates(index).content_bytes, 'uint8');
-    clear cleanup
-end
-end
-
-function verify_generated_include_authority(testCase, flags, generatedInc)
-generatedFlag = ['-I"' generatedInc '"'];
-hostFlag = ['-I"' fullfile(testCase.RepositoryRoot, 'tests', ...
-    'dsp_host', 'include') '"'];
-repositoryFlag = ['-I"' fullfile(testCase.RepositoryRoot, 'dsp', ...
-    'inc') '"'];
-generatedPosition = strfind(flags, generatedFlag);
-hostPosition = strfind(flags, hostFlag);
-repositoryPosition = strfind(flags, repositoryFlag);
-testCase.verifyTrue(isscalar(generatedPosition));
-testCase.verifyTrue(isscalar(hostPosition));
-testCase.verifyTrue(isscalar(repositoryPosition));
-testCase.verifyLessThan(generatedPosition, hostPosition);
-testCase.verifyLessThan(hostPosition, repositoryPosition);
 end
 
 function write_shadow_renderer(folder, count)

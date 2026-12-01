@@ -1,0 +1,217 @@
+//! Menus and the focused editor header for the PIL workspace.
+use crate::model::Selection;
+use egui::{Align, Layout, MenuBar, Panel, RichText, Ui};
+use simbridge_ui::{icons, theme, widgets};
+
+#[derive(Clone, Copy, Debug)]
+pub enum Command {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    AddTarget,
+    AddPeripheral,
+    AddAlgorithm,
+    AddIoDevice,
+    Copy,
+    Delete,
+    Validate,
+    Preview,
+    Generate,
+    Project,
+    Messages,
+    About,
+    Exit,
+    ResetDemo,
+}
+
+pub struct State {
+    pub selected: Selection,
+    pub has_preview: bool,
+    pub generate_ready: bool,
+    pub write_prepared: bool,
+}
+
+pub fn menu(ui: &mut Ui) -> Option<Command> {
+    let mut command = None;
+    Panel::top("menu-bar")
+        .resizable(false)
+        .frame(widgets::menu_bar_frame())
+        .show(ui, |ui| {
+            MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("文件", |ui| {
+                    widgets::context_menu_style(ui);
+                    for (label, icon, shortcut, action) in [
+                        ("新建项目", icons::FILE_PLUS, "Ctrl+N", Command::New),
+                        ("打开项目…", icons::FOLDER_OPEN, "Ctrl+O", Command::Open),
+                        ("保存", icons::SAVE, "Ctrl+S", Command::Save),
+                        ("另存为…", icons::SAVE_ALL, "Ctrl+Shift+S", Command::SaveAs),
+                    ] {
+                        if ui
+                            .add(widgets::context_menu_button(icon, label).shortcut_text(shortcut))
+                            .clicked()
+                        {
+                            command = Some(action);
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    if menu_item(ui, icons::LOG_OUT, "退出") {
+                        command = Some(Command::Exit);
+                    }
+                });
+                ui.menu_button("项目", |ui| {
+                    widgets::context_menu_style(ui);
+                    for (icon, label, action) in [
+                        (icons::CPU, "添加板卡…", Command::AddTarget),
+                        (icons::PLUG, "添加 IoDevice…", Command::AddIoDevice),
+                        (icons::FUNCTION, "添加算法…", Command::AddAlgorithm),
+                    ] {
+                        if menu_item(ui, icon, label) {
+                            command = Some(action);
+                        }
+                    }
+                    ui.separator();
+                    for (icon, label, action) in [
+                        (icons::SETTINGS, "项目设置", Command::Project),
+                        (icons::CHECK, "检查配置", Command::Validate),
+                        (icons::FILE_SEARCH, "生成预览", Command::Preview),
+                        (icons::MESSAGES, "查看消息", Command::Messages),
+                    ] {
+                        if menu_item(ui, icon, label) {
+                            command = Some(action);
+                        }
+                    }
+                });
+                ui.menu_button("帮助", |ui| {
+                    widgets::context_menu_style(ui);
+                    if menu_item(ui, icons::INFO, &format!("关于 {}", crate::APP_NAME)) {
+                        command = Some(Command::About);
+                    }
+                    ui.separator();
+                    if menu_item(ui, icons::FOLDER_OPEN, "载入示例项目") {
+                        command = Some(Command::ResetDemo);
+                    }
+                });
+            });
+        });
+    command
+}
+
+pub fn editor_heading(
+    ui: &mut Ui,
+    state: &State,
+    title: &str,
+    context: Option<&str>,
+) -> Option<Command> {
+    let mut command = None;
+    Panel::top("editor-heading")
+        .resizable(false)
+        .frame(
+            widgets::editor_frame()
+                .stroke(egui::Stroke::new(1., theme::DIVIDER.gamma_multiply(0.65))),
+        )
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let deletable = matches!(
+                        state.selected,
+                        Selection::Target(_)
+                            | Selection::Peripheral { .. }
+                            | Selection::IoDevice(_)
+                            | Selection::Algorithm(_)
+                    );
+                    if deletable {
+                        ui.menu_button("···", |ui| {
+                            widgets::context_menu_style(ui);
+                            if menu_item(ui, icons::DELETE, "删除…") {
+                                command = Some(Command::Delete);
+                            }
+                        })
+                        .response
+                        .on_hover_text("更多操作");
+                    }
+                    match state.selected {
+                        Selection::Algorithm(_) => {
+                            if ui.add(widgets::icon_button(icons::COPY, "复制")).clicked() {
+                                command = Some(Command::Copy);
+                            }
+                        }
+                        Selection::Target(_) => {
+                            if ui
+                                .add(widgets::icon_button(icons::ADD, "添加外设"))
+                                .clicked()
+                            {
+                                command = Some(Command::AddPeripheral);
+                            }
+                        }
+                        Selection::Generation => {
+                            if ui
+                                .add(widgets::primary_button((
+                                    icons::toolbar_glyph(icons::FILE_SEARCH),
+                                    "生成预览",
+                                )))
+                                .clicked()
+                            {
+                                command = Some(Command::Preview);
+                            }
+                        }
+                        Selection::Preview => {
+                            if state.has_preview
+                                && ui
+                                    .add_enabled(
+                                        state.generate_ready,
+                                        widgets::primary_button((
+                                            icons::toolbar_glyph(icons::FILE_OUTPUT),
+                                            if state.write_prepared {
+                                                "写入文件"
+                                            } else {
+                                                "生成文件…"
+                                            },
+                                        )),
+                                    )
+                                    .clicked()
+                            {
+                                command = Some(Command::Generate);
+                            }
+                            let (icon, label) = if state.has_preview {
+                                (icons::REFRESH, "重新预览")
+                            } else {
+                                (icons::FILE_SEARCH, "生成预览")
+                            };
+                            let refresh = if state.generate_ready {
+                                widgets::icon_button(icon, label)
+                            } else {
+                                widgets::primary_button((icons::toolbar_glyph(icon), label))
+                            };
+                            if ui.add(refresh).clicked() {
+                                command = Some(Command::Preview);
+                            }
+                        }
+                        _ => {}
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let mut font = theme::heading_font();
+                        font.size = 19.;
+                        ui.add(egui::Label::new(RichText::new(title).font(font)).truncate());
+                        if let Some(context) = context {
+                            ui.add(
+                                egui::Label::new(RichText::new(context).color(theme::MUTED))
+                                    .truncate(),
+                            );
+                        }
+                    });
+                });
+            });
+        });
+    command
+}
+
+fn menu_item(ui: &mut Ui, icon: &str, label: &str) -> bool {
+    if ui.add(widgets::context_menu_button(icon, label)).clicked() {
+        ui.close();
+        true
+    } else {
+        false
+    }
+}

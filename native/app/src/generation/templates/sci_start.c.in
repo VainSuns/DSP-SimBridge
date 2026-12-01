@@ -1,0 +1,86 @@
+static void mdlStart(SimStruct *S)
+{
+    @TYPED@SfunContext *context;
+    const char *message;
+    uint32_t com_number = 0u;
+    ssSetPWorkValue(S, 0, NULL);
+    if (@NAME@_sfun_parse_com_number(S, &com_number) != 0) {
+        ssSetErrorStatus(S, @NAME@_sfun_copy_error(S,
+            "@NAME@_sfun: invalid COM Port Number parameter."));
+        return;
+    }
+    context = @NAME@_sfun_create_context();
+    if (context == NULL) {
+        ssSetErrorStatus(S, @NAME@_sfun_copy_error(S,
+            "@NAME@_sfun: failed to allocate context."));
+        return;
+    }
+    context->logical_com_number = com_number;
+    if (c2837x_pc_serial_init(&context->serial,
+            &context->serial_error) != 0) {
+        @NAME@_sfun_set_serial_error(context, "serial_init", com_number);
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: serial initialization failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    if (c2837x_pc_serial_open(&context->serial, com_number,
+            &context->serial_error) != 0) {
+        @NAME@_sfun_set_serial_error(context, "serial_open", com_number);
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: COM open failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    if (c2837x_pc_serial_configure(&context->serial,
+            @MACRO@_SFUN_REQUESTED_BAUD, &context->serial_error) != 0) {
+        @NAME@_sfun_set_serial_error(context, "serial_configure", com_number);
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: COM configure failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    if (c2837x_pc_serial_purge(&context->serial,
+            C2837X_PC_SERIAL_PURGE_RX | C2837X_PC_SERIAL_PURGE_TX,
+            &context->serial_error) != 0) {
+        @NAME@_sfun_set_serial_error(context, "serial_purge", com_number);
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: serial purge failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    c2837x_pc_error_reset(&context->error, "@NAME@", "sim_start");
+    c2837x_pc_error_set_com_and_actual_baud(&context->error, com_number,
+        @MACRO@_SFUN_REQUESTED_BAUD, @MACRO@_SFUN_ACTUAL_BAUD);
+    if (@NAME@_protocol_send_sim_start(&context->serial,
+            @MACRO@_SFUN_PROTOCOL_VERSION, @MACRO@_SFUN_INTERFACE_HASH,
+            STEP_TIMEOUT_MS, &context->error) != 0) {
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: SIM_START send failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    if (@NAME@_protocol_wait_response(&context->serial, STEP_TIMEOUT_MS,
+            &context->error) != 0) {
+        message = @NAME@_sfun_error_text(S, &context->error,
+            "@NAME@_sfun: SIM_START response failed.");
+        @NAME@_sfun_destroy_context(context);
+        ssSetPWorkValue(S, 0, NULL);
+        ssSetErrorStatus(S, message);
+        return;
+    }
+    context->step_index = 0u;
+    context->session_started = 1;
+    ssSetPWorkValue(S, 0, context);
+}
+
