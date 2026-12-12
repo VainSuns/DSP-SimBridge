@@ -14,7 +14,7 @@ static void host_free(void *p) {if(p)frees++;free(p);}
 #undef free
 #include "axis_alpha_sfun_io.c"
 #ifdef HOST_SCI
-typedef c2837x_pc_serial_t Connection;
+typedef pil_pc_serial_t Connection;
 #define connection(context) (&(context)->serial)
 #elif defined(HOST_UDP)
 typedef AxisAlphaPcUdpSocket Connection;
@@ -46,13 +46,13 @@ static int event(const char *name) {
     size_t length=strlen(events);assert(length+strlen(name)+2<sizeof(events));
     strcat(events,name);strcat(events,";");return fail_event&&strcmp(fail_event,name)==0;
 }
-static int error_at(c2837x_pc_error_t *error,const char *name) {
+static int error_at(pil_pc_error_t *error,const char *name) {
     if(!event(name))return 0;
-    c2837x_pc_error_reset(error,"axis_alpha",name);error->kind=C2837X_PC_ERROR_TIMEOUT;return -1;
+    pil_pc_error_reset(error,"axis_alpha",name);error->kind=PIL_PC_ERROR_TIMEOUT;return -1;
 }
 #ifndef HOST_SCI
-int transport_init(Connection *socket,c2837x_pc_error_t *error) {memset(socket,0,sizeof(*socket));return error_at(error,"init");}
-int transport_connect(Connection *socket,const char *ip,uint16_t port,uint32_t timeout,c2837x_pc_error_t *error) {
+int transport_init(Connection *socket,pil_pc_error_t *error) {memset(socket,0,sizeof(*socket));return error_at(error,"init");}
+int transport_connect(Connection *socket,const char *ip,uint16_t port,uint32_t timeout,pil_pc_error_t *error) {
     assert(strcmp(ip,"192.168.1.100")==0);assert(port==5000);assert(timeout==123);
     if(error_at(error,"connect"))return -1;socket->valid=1;socket->native_handle=++next_handle;return 0;
 }
@@ -60,37 +60,37 @@ void transport_close(Connection *socket) {event("close");socket->valid=0;}
 void transport_cleanup(Connection *socket) {(void)socket;event("cleanup");}
 int transport_valid(const Connection *socket) {return socket&&socket->valid;}
 #else
-static int serial_event(c2837x_pc_serial_error_t *error,const char *name) {
-    if(!event(name))return 0;memset(error,0,sizeof(*error));error->kind=C2837X_PC_SERIAL_ERROR_OS;error->operation=name;error->os_error=5;return -1;
+static int serial_event(pil_pc_serial_error_t *error,const char *name) {
+    if(!event(name))return 0;memset(error,0,sizeof(*error));error->kind=PIL_PC_SERIAL_ERROR_OS;error->operation=name;error->os_error=5;return -1;
 }
-int c2837x_pc_serial_init(Connection *serial,c2837x_pc_serial_error_t *error) {memset(serial,0,sizeof(*serial));return serial_event(error,"init");}
-int c2837x_pc_serial_open(Connection *serial,uint32_t com,c2837x_pc_serial_error_t *error) {assert(com>0);if(serial_event(error,"open"))return -1;serial->valid=1;serial->com_number=com;serial->native_handle=++next_handle;return 0;}
-int c2837x_pc_serial_configure(Connection *serial,uint32_t baud,c2837x_pc_serial_error_t *error) {(void)serial;assert(baud==115200);return serial_event(error,"configure");}
-int c2837x_pc_serial_purge(Connection *serial,uint32_t flags,c2837x_pc_serial_error_t *error) {(void)serial;assert(flags==3);return serial_event(error,"purge");}
-void c2837x_pc_serial_close(Connection *serial) {event("close");serial->valid=0;}
-int c2837x_pc_serial_is_valid(const Connection *serial) {return serial&&serial->valid;}
-void c2837x_pc_serial_error_to_pc_error(const c2837x_pc_serial_error_t *source,const char *instance,const char *stage,uint32_t baud,c2837x_pc_error_t *error) {
-    c2837x_pc_error_reset(error,instance,stage);error->kind=C2837X_PC_ERROR_SERIAL;error->os_error_code=source->os_error;error->available=C2837X_PC_ERROR_HAS_OS_ERROR_CODE;c2837x_pc_error_set_com_and_baud(error,source->com_number,baud);
+int pil_pc_serial_init(Connection *serial,pil_pc_serial_error_t *error) {memset(serial,0,sizeof(*serial));return serial_event(error,"init");}
+int pil_pc_serial_open(Connection *serial,uint32_t com,pil_pc_serial_error_t *error) {assert(com>0);if(serial_event(error,"open"))return -1;serial->valid=1;serial->com_number=com;serial->native_handle=++next_handle;return 0;}
+int pil_pc_serial_configure(Connection *serial,uint32_t baud,pil_pc_serial_error_t *error) {(void)serial;assert(baud==115200);return serial_event(error,"configure");}
+int pil_pc_serial_purge(Connection *serial,uint32_t flags,pil_pc_serial_error_t *error) {(void)serial;assert(flags==3);return serial_event(error,"purge");}
+void pil_pc_serial_close(Connection *serial) {event("close");serial->valid=0;}
+int pil_pc_serial_is_valid(const Connection *serial) {return serial&&serial->valid;}
+void pil_pc_serial_error_to_pc_error(const pil_pc_serial_error_t *source,const char *instance,const char *stage,uint32_t baud,pil_pc_error_t *error) {
+    pil_pc_error_reset(error,instance,stage);error->kind=PIL_PC_ERROR_SERIAL;error->os_error_code=source->os_error;error->available=PIL_PC_ERROR_HAS_OS_ERROR_CODE;pil_pc_error_set_com_and_baud(error,source->com_number,baud);
 }
 #endif
-int axis_alpha_protocol_send_sim_start(Connection *socket,uint16_t version,uint32_t hash,uint32_t timeout,c2837x_pc_error_t *error) {
+int axis_alpha_protocol_send_sim_start(Connection *socket,uint16_t version,uint32_t hash,uint32_t timeout,pil_pc_error_t *error) {
     assert(socket->valid);assert(version==1);assert(hash==AXIS_ALPHA_SFUN_INTERFACE_HASH);assert(timeout==456);return error_at(error,"start");
 }
-int axis_alpha_protocol_wait_response(Connection *socket,uint32_t timeout,c2837x_pc_error_t *error) {assert(socket->valid);assert(timeout==456);return error_at(error,"response");}
-int axis_alpha_protocol_send_sim_stop(Connection *socket,uint32_t timeout,c2837x_pc_error_t *error) {assert(socket->valid);assert(timeout==78);stop_count++;return error_at(error,"stop");}
+int axis_alpha_protocol_wait_response(Connection *socket,uint32_t timeout,pil_pc_error_t *error) {assert(socket->valid);assert(timeout==456);return error_at(error,"response");}
+int axis_alpha_protocol_send_sim_stop(Connection *socket,uint32_t timeout,pil_pc_error_t *error) {assert(socket->valid);assert(timeout==78);stop_count++;return error_at(error,"stop");}
 static uint32_t read32(const uint8_t *p) {return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 static void write32(uint8_t *p,uint32_t value) {unsigned i;for(i=0;i<4;i++)p[i]=(uint8_t)(value>>(i*8));}
-int axis_alpha_protocol_send_input_data(Connection *socket,uint8_t *frame,uint16_t length,uint32_t timeout,c2837x_pc_error_t *error) {
+int axis_alpha_protocol_send_input_data(Connection *socket,uint8_t *frame,uint16_t length,uint32_t timeout,pil_pc_error_t *error) {
     static const uint8_t golden[]={0x34,0x12,0x78,0x56,0,0,0x20,0xc0};
     assert(socket->valid);assert(length==12);assert(timeout==456);
     assert(memcmp(frame+8,golden,sizeof(golden))==0);steps[socket->native_handle]=read32(frame+4);return error_at(error,"input");
 }
-int axis_alpha_protocol_wait_output_data(Connection *socket,uint8_t *payload,uint16_t *length,uint32_t capacity,uint32_t timeout,c2837x_pc_error_t *error) {
+int axis_alpha_protocol_wait_output_data(Connection *socket,uint8_t *payload,uint16_t *length,uint32_t capacity,uint32_t timeout,pil_pc_error_t *error) {
     assert(socket->valid);assert(capacity==16);assert(timeout==456);
     if(error_at(error,"output"))return -1;
     if(receive_mode==1||receive_mode==2) {
-        c2837x_pc_error_reset(error,"axis_alpha","recv_payload");error->kind=receive_mode==1?C2837X_PC_ERROR_TIMEOUT:C2837X_PC_ERROR_TRUNCATED;
-        error->available=C2837X_PC_ERROR_HAS_ACTUAL_TYPE|C2837X_PC_ERROR_HAS_ACTUAL_LENGTH;
+        pil_pc_error_reset(error,"axis_alpha","recv_payload");error->kind=receive_mode==1?PIL_PC_ERROR_TIMEOUT:PIL_PC_ERROR_TRUNCATED;
+        error->available=PIL_PC_ERROR_HAS_ACTUAL_TYPE|PIL_PC_ERROR_HAS_ACTUAL_LENGTH;
         error->actual_type=AXIS_ALPHA_TYPE_OUTPUT_DATA;error->actual_length=2;return -1;
     }
     memset(payload,0,16);write32(payload,steps[socket->native_handle]+(receive_mode==3?1:0));
@@ -178,15 +178,15 @@ static void test_step_failures(void) {
         mdlOutputs(&sim,0);assert(sim.error_status&&context->step_index==0&&!context->session_started&&!connection(context)->valid);
         assert(output_a[0]==11&&output_a[1]==22&&output_b==33);assert(strstr(sim.error_status,"step_index=0"));
         if(failure==0||failure==8)assert(strstr(events,"input;")==NULL);
-        if(failure==5)assert(context->error.kind==C2837X_PC_ERROR_STEP_INDEX);
-        if(failure==6||failure==4)assert(context->error.kind==C2837X_PC_ERROR_PAYLOAD_LENGTH);
-        if(failure==7)assert(context->error.kind==C2837X_PC_ERROR_PORT_ACCESS);
+        if(failure==5)assert(context->error.kind==PIL_PC_ERROR_STEP_INDEX);
+        if(failure==6||failure==4)assert(context->error.kind==PIL_PC_ERROR_PAYLOAD_LENGTH);
+        if(failure==7)assert(context->error.kind==PIL_PC_ERROR_PORT_ACCESS);
 #ifdef HOST_SCI
         assert(strstr(sim.error_status,"COM=7")&&strstr(sim.error_status,"actual_baud="));
-        if(failure==3)assert(context->error.kind==C2837X_PC_ERROR_TIMEOUT);
+        if(failure==3)assert(context->error.kind==PIL_PC_ERROR_TIMEOUT);
 #else
         /* Preserve the original TCP/UDP callback's legacy error normalization. */
-        if(failure==3)assert(context->error.kind==C2837X_PC_ERROR_PAYLOAD_LENGTH);
+        if(failure==3)assert(context->error.kind==PIL_PC_ERROR_PAYLOAD_LENGTH);
 #endif
         stops=stop_count;mdlTerminate(&sim);assert(stop_count==stops&&sim.pwork==NULL);
     }

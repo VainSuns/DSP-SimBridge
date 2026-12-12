@@ -1,22 +1,22 @@
-#include "c2837x_block.h"
-#include "c2837x_block_platform.h"
-#if C2837X_BLOCK_PLATFORM_HAS_W5300
-#include "c2837x_w5300_device.h"
+#include "pil.h"
+#include "f28377d_platform.h"
+#if PIL_PLATFORM_HAS_W5300
+#include "f28377d_w5300_device.h"
 #endif
 
 
-#if C2837X_BLOCK_PLATFORM_HAS_SCI
-#define C2837X_BLOCK_SCI_GPIO_WORDS \
-    ((C2837X_BLOCK_SCI_MAX_GPIO / 32u) + 1u)
+#if PIL_PLATFORM_HAS_SCI
+#define F28377D_SCI_GPIO_WORDS \
+    ((F28377D_SCI_MAX_GPIO / 32u) + 1u)
 #endif
 
-#ifndef C2837X_BLOCK_PLATFORM_CONFIG_EXTERN
-const C2837xBlock_PlatformConfig c2837x_block_platform_config =
+#ifndef PIL_PLATFORM_CONFIG_EXTERN
+const F28377dPlatformConfig f28377d_platform_config =
 {
-#if C2837X_BLOCK_PLATFORM_HAS_W5300
+#if PIL_PLATFORM_HAS_W5300
     1u,
 #endif
-#if C2837X_BLOCK_PLATFORM_HAS_SCI
+#if PIL_PLATFORM_HAS_SCI
     { 0, 0u }
 #endif
 };
@@ -24,13 +24,13 @@ const C2837xBlock_PlatformConfig c2837x_block_platform_config =
 
 static Uint32 platform_generation;
 
-Uint32 c2837x_block_platform_generation(void)
+Uint32 f28377d_platform_generation(void)
 {
     return platform_generation;
 }
 
-#if C2837X_BLOCK_PLATFORM_HAS_SCI
-static int16 c2837x_block_sci_mark_gpio(Uint32 *used, Uint16 gpio)
+#if PIL_PLATFORM_HAS_SCI
+static int16 f28377d_sci_mark_gpio(Uint32 *used, Uint16 gpio)
 {
     const Uint16 word = (Uint16)(gpio / 32u);
     const Uint32 mask = ((Uint32)1u << (gpio % 32u));
@@ -41,10 +41,10 @@ static int16 c2837x_block_sci_mark_gpio(Uint32 *used, Uint16 gpio)
     return 0;
 }
 
-static int16 c2837x_block_sci_config_is_valid(
-    const C2837xBlock_SciDescriptorCollection *descriptors)
+static int16 f28377d_sci_config_is_valid(
+    const F28377dSciDescriptorCollection *descriptors)
 {
-    Uint32 used_gpio[C2837X_BLOCK_SCI_GPIO_WORDS] = {0u};
+    Uint32 used_gpio[F28377D_SCI_GPIO_WORDS] = {0u};
     Uint16 used_modules = 0u;
     Uint16 index;
 
@@ -57,30 +57,30 @@ static int16 c2837x_block_sci_config_is_valid(
 
     for (index = 0u; index < descriptors->count; index++)
     {
-        const C2837xBlock_SciDescriptor *descriptor =
+        const F28377dSciDescriptor *descriptor =
             &descriptors->items[index];
 
         if ((Uint32)descriptor->module >
-            (Uint32)C2837X_BLOCK_SCI_MODULE_D)
+            (Uint32)F28377D_SCI_MODULE_D)
             return -1;
-        /* Uint16 storage enforces the upper bound of C2837X_BLOCK_SCI_BRR_MAX. */
-        if ((Uint32)descriptor->brr < C2837X_BLOCK_SCI_BRR_MIN)
+        /* Uint16 storage enforces the upper bound of F28377D_SCI_BRR_MAX. */
+        if ((Uint32)descriptor->brr < F28377D_SCI_BRR_MIN)
             return -1;
-        if ((descriptor->rx.pin.gpio > C2837X_BLOCK_SCI_MAX_GPIO) ||
+        if ((descriptor->rx.pin.gpio > F28377D_SCI_MAX_GPIO) ||
             (descriptor->rx.pin.mux == 0u) ||
             (descriptor->rx.pin.mux > 15u) ||
-            (descriptor->tx.pin.gpio > C2837X_BLOCK_SCI_MAX_GPIO) ||
+            (descriptor->tx.pin.gpio > F28377D_SCI_MAX_GPIO) ||
             (descriptor->tx.pin.mux == 0u) ||
             (descriptor->tx.pin.mux > 15u))
         {
             return -1;
         }
         if (((Uint32)descriptor->rx.pin_type >
-             (Uint32)C2837X_BLOCK_SCI_PIN_PULLUP) ||
+             (Uint32)F28377D_SCI_PIN_PULLUP) ||
             ((Uint32)descriptor->tx.pin_type >
-             (Uint32)C2837X_BLOCK_SCI_PIN_PULLUP) ||
+             (Uint32)F28377D_SCI_PIN_PULLUP) ||
             ((Uint32)descriptor->rx.qualification >
-             (Uint32)C2837X_BLOCK_SCI_QUALIFICATION_ASYNC))
+             (Uint32)F28377D_SCI_QUALIFICATION_ASYNC))
         {
             return -1;
         }
@@ -88,24 +88,24 @@ static int16 c2837x_block_sci_config_is_valid(
             return -1;
         used_modules |= (Uint16)1u << descriptor->module;
 
-        if (c2837x_block_sci_mark_gpio(used_gpio,
+        if (f28377d_sci_mark_gpio(used_gpio,
                                        descriptor->rx.pin.gpio) != 0)
             return -1;
-        if (c2837x_block_sci_mark_gpio(used_gpio,
+        if (f28377d_sci_mark_gpio(used_gpio,
                                        descriptor->tx.pin.gpio) != 0)
             return -1;
 
-        if (descriptor->ctrl.gpio != C2837X_BLOCK_SCI_NO_CTRL_GPIO)
+        if (descriptor->ctrl.gpio != F28377D_SCI_NO_CTRL_GPIO)
         {
-            if ((descriptor->ctrl.gpio > C2837X_BLOCK_SCI_MAX_GPIO) ||
+            if ((descriptor->ctrl.gpio > F28377D_SCI_MAX_GPIO) ||
                 ((Uint32)descriptor->ctrl.pin_type >
-                 (Uint32)C2837X_BLOCK_SCI_PIN_PULLUP) ||
+                 (Uint32)F28377D_SCI_PIN_PULLUP) ||
                 ((Uint32)descriptor->ctrl.tx_active_level >
-                 (Uint32)C2837X_BLOCK_SCI_CTRL_TX_ACTIVE_HIGH))
+                 (Uint32)F28377D_SCI_CTRL_TX_ACTIVE_HIGH))
             {
                 return -1;
             }
-            if (c2837x_block_sci_mark_gpio(used_gpio,
+            if (f28377d_sci_mark_gpio(used_gpio,
                                            descriptor->ctrl.gpio) != 0)
                 return -1;
         }
@@ -115,78 +115,78 @@ static int16 c2837x_block_sci_config_is_valid(
 }
 #endif
 
-#if C2837X_BLOCK_PLATFORM_HAS_SCI
-static volatile struct SCI_REGS *c2837x_block_sci_registers(
-    C2837xBlock_SciModule module)
+#if PIL_PLATFORM_HAS_SCI
+static volatile struct SCI_REGS *f28377d_sci_registers(
+    F28377dSciModule module)
 {
     switch (module)
     {
-    case C2837X_BLOCK_SCI_MODULE_A:
+    case F28377D_SCI_MODULE_A:
         return &SciaRegs;
-    case C2837X_BLOCK_SCI_MODULE_B:
+    case F28377D_SCI_MODULE_B:
         return &ScibRegs;
-    case C2837X_BLOCK_SCI_MODULE_C:
+    case F28377D_SCI_MODULE_C:
         return &ScicRegs;
-    case C2837X_BLOCK_SCI_MODULE_D:
+    case F28377D_SCI_MODULE_D:
         return &ScidRegs;
     default:
         return 0;
     }
 }
 
-static Uint16 c2837x_block_sci_pullup_flag(C2837xBlock_SciPinType pin_type)
+static Uint16 f28377d_sci_pullup_flag(F28377dSciPinType pin_type)
 {
-    return (pin_type == C2837X_BLOCK_SCI_PIN_PULLUP) ? GPIO_PULLUP : 0u;
+    return (pin_type == F28377D_SCI_PIN_PULLUP) ? GPIO_PULLUP : 0u;
 }
 
-static Uint16 c2837x_block_sci_rx_flags(
-    const C2837xBlock_SciRxEndpoint *rx)
+static Uint16 f28377d_sci_rx_flags(
+    const F28377dSciRxEndpoint *rx)
 {
     const Uint16 qualification =
-        (rx->qualification == C2837X_BLOCK_SCI_QUALIFICATION_ASYNC) ?
+        (rx->qualification == F28377D_SCI_QUALIFICATION_ASYNC) ?
         GPIO_ASYNC : GPIO_SYNC;
 
-    return (Uint16)(c2837x_block_sci_pullup_flag(rx->pin_type) |
+    return (Uint16)(f28377d_sci_pullup_flag(rx->pin_type) |
                     qualification);
 }
 
-static Uint16 c2837x_block_sci_ctrl_rx_level(
-    C2837xBlock_SciCtrlTxActiveLevel active_level)
+static Uint16 f28377d_sci_ctrl_rx_level(
+    F28377dSciCtrlTxActiveLevel active_level)
 {
-    return (active_level == C2837X_BLOCK_SCI_CTRL_TX_ACTIVE_HIGH) ? 0u : 1u;
+    return (active_level == F28377D_SCI_CTRL_TX_ACTIVE_HIGH) ? 0u : 1u;
 }
 
-static void c2837x_block_sci_configure_pins(
-    const C2837xBlock_SciDescriptor *descriptor)
+static void f28377d_sci_configure_pins(
+    const F28377dSciDescriptor *descriptor)
 {
     GPIO_SetupPinMux(descriptor->rx.pin.gpio, GPIO_MUX_CPU1,
                      descriptor->rx.pin.mux);
     GPIO_SetupPinOptions(descriptor->rx.pin.gpio, GPIO_INPUT,
-                         c2837x_block_sci_rx_flags(&descriptor->rx));
+                         f28377d_sci_rx_flags(&descriptor->rx));
 
     GPIO_SetupPinMux(descriptor->tx.pin.gpio, GPIO_MUX_CPU1,
                      descriptor->tx.pin.mux);
     GPIO_SetupPinOptions(
         descriptor->tx.pin.gpio, GPIO_OUTPUT,
-        c2837x_block_sci_pullup_flag(descriptor->tx.pin_type));
+        f28377d_sci_pullup_flag(descriptor->tx.pin_type));
 
-    if (descriptor->ctrl.gpio != C2837X_BLOCK_SCI_NO_CTRL_GPIO)
+    if (descriptor->ctrl.gpio != F28377D_SCI_NO_CTRL_GPIO)
     {
         GPIO_SetupPinMux(descriptor->ctrl.gpio, GPIO_MUX_CPU1, 0u);
         GPIO_SetupPinOptions(
             descriptor->ctrl.gpio, GPIO_OUTPUT,
-            c2837x_block_sci_pullup_flag(descriptor->ctrl.pin_type));
+            f28377d_sci_pullup_flag(descriptor->ctrl.pin_type));
         GPIO_WritePin(descriptor->ctrl.gpio,
-                      c2837x_block_sci_ctrl_rx_level(
+                      f28377d_sci_ctrl_rx_level(
                           descriptor->ctrl.tx_active_level));
     }
 }
 
-static void c2837x_block_sci_configure_peripheral(
-    const C2837xBlock_SciDescriptor *descriptor)
+static void f28377d_sci_configure_peripheral(
+    const F28377dSciDescriptor *descriptor)
 {
     volatile struct SCI_REGS *sci =
-        c2837x_block_sci_registers(descriptor->module);
+        f28377d_sci_registers(descriptor->module);
 
     /* Validation guarantees that this lookup cannot fail. */
     sci->SCICTL1.all = 0u;
@@ -234,65 +234,65 @@ static void c2837x_block_sci_configure_peripheral(
     sci->SCICTL1.bit.SWRESET = 1u;
 }
 
-void c2837x_block_sci_lspclk_bringup(void)
+void f28377d_sci_lspclk_bringup(void)
 {
     EALLOW;
-    ClkCfgRegs.LOSPCP.all = C2837X_BLOCK_SCI_LOSPCP_VALUE;
+    ClkCfgRegs.LOSPCP.all = F28377D_SCI_LOSPCP_VALUE;
     EDIS;
 }
 
-static void c2837x_block_sci_configure_descriptors(
-    const C2837xBlock_SciDescriptorCollection *descriptors)
+static void f28377d_sci_configure_descriptors(
+    const F28377dSciDescriptorCollection *descriptors)
 {
     Uint16 index;
 
     for (index = 0u; index < descriptors->count; index++)
     {
-        const C2837xBlock_SciDescriptor *descriptor =
+        const F28377dSciDescriptor *descriptor =
             &descriptors->items[index];
 
-        c2837x_block_sci_configure_pins(descriptor);
-        c2837x_block_sci_configure_peripheral(descriptor);
+        f28377d_sci_configure_pins(descriptor);
+        f28377d_sci_configure_peripheral(descriptor);
     }
 }
 
-int16 c2837x_block_sci_platform_init(
-    const C2837xBlock_SciDescriptorCollection *descriptors)
+int16 f28377d_sci_platform_init(
+    const F28377dSciDescriptorCollection *descriptors)
 {
     /* Validate the complete collection before touching any hardware. */
-    if (c2837x_block_sci_config_is_valid(descriptors) != 0)
+    if (f28377d_sci_config_is_valid(descriptors) != 0)
         return -1;
 
-    c2837x_block_sci_configure_descriptors(descriptors);
+    f28377d_sci_configure_descriptors(descriptors);
     return 0;
 }
-#endif /* C2837X_BLOCK_PLATFORM_HAS_SCI */
+#endif /* PIL_PLATFORM_HAS_SCI */
 
 
 
-int16 C2837xBlock_PlatformInit(void)
+int16 Pil_PlatformInit(void)
 {
-    if (c2837x_block_timer2_init() != 0)
-        return (int16)C2837X_BLOCK_PLATFORM_ERROR_TIMER_INIT;
+    if (f28377d_timer2_init() != 0)
+        return (int16)PIL_PLATFORM_ERROR_TIMER_INIT;
 
-#if C2837X_BLOCK_PLATFORM_HAS_W5300
-    if (c2837x_block_platform_config.use_w5300 != 0u)
+#if PIL_PLATFORM_HAS_W5300
+    if (f28377d_platform_config.use_w5300 != 0u)
     {
-        int16 result = c2837x_w5300_device_init();
+        int16 result = f28377d_w5300_device_init();
         if (result != 0) return result;
     }
 #endif
 
-#if C2837X_BLOCK_PLATFORM_HAS_SCI
-    if (c2837x_block_platform_config.sci_descriptors.count != 0u)
+#if PIL_PLATFORM_HAS_SCI
+    if (f28377d_platform_config.sci_descriptors.count != 0u)
     {
-        if (c2837x_block_sci_config_is_valid(
-                &c2837x_block_platform_config.sci_descriptors) != 0)
-            return (int16)C2837X_BLOCK_PLATFORM_ERROR_SCI_INIT;
+        if (f28377d_sci_config_is_valid(
+                &f28377d_platform_config.sci_descriptors) != 0)
+            return (int16)PIL_PLATFORM_ERROR_SCI_INIT;
 
-        c2837x_block_sci_lspclk_bringup();
-        c2837x_block_sci_configure_descriptors(
-            &c2837x_block_platform_config.sci_descriptors);
+        f28377d_sci_lspclk_bringup();
+        f28377d_sci_configure_descriptors(
+            &f28377d_platform_config.sci_descriptors);
     }
 #endif
 
@@ -300,5 +300,5 @@ int16 C2837xBlock_PlatformInit(void)
     if (platform_generation == 0u)
         platform_generation = 1u;
 
-    return (int16)C2837X_BLOCK_PLATFORM_OK;
+    return (int16)PIL_PLATFORM_OK;
 }

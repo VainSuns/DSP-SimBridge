@@ -21,17 +21,17 @@ pub(super) fn render(
             let protocol = if udp { "UDP" } else { "TCP" };
             let (header, kind, initializer, ops) = if udp {
                 (
-                    "c2837x_w5300_udp_channel.h",
-                    "C2837xW5300UdpChannel",
-                    "C2837X_W5300_UDP_CHANNEL_INITIALIZER",
-                    "c2837x_w5300_udp_iodevice_ops",
+                    "f28377d_w5300_udp_channel.h",
+                    "F28377dW5300UdpChannel",
+                    "F28377D_W5300_UDP_CHANNEL_INITIALIZER",
+                    "f28377d_w5300_udp_iodevice_ops",
                 )
             } else {
                 (
-                    "c2837x_w5300_channel.h",
-                    "C2837xW5300Channel",
-                    "C2837X_W5300_CHANNEL_INITIALIZER",
-                    "c2837x_w5300_iodevice_ops",
+                    "f28377d_w5300_channel.h",
+                    "F28377dW5300Channel",
+                    "F28377D_W5300_CHANNEL_INITIALIZER",
+                    "f28377d_w5300_iodevice_ops",
                 )
             };
             defines = format!(
@@ -42,9 +42,9 @@ pub(super) fn render(
             );
             (
                 format!("#include \"{header}\"\n"),
-                format!("extern {kind} c2837x_block_@NAME@_iodevice_channel;"),
+                format!("extern {kind} pil_@NAME@_iodevice_channel;"),
                 format!(
-                    "{kind} c2837x_block_@NAME@_iodevice_channel = {initializer}({m}_W5300_SOCKET_NUMBER, 8192u, 8192u, {m}_{protocol}_PORT, c2837x_block_time_us, {m}_TRANSFER_TIMEOUT_US);"
+                    "{kind} pil_@NAME@_iodevice_channel = {initializer}({m}_W5300_SOCKET_NUMBER, 8192u, 8192u, {m}_{protocol}_PORT, pil_time_us, {m}_TRANSFER_TIMEOUT_US);"
                 ),
                 ops,
             )
@@ -56,15 +56,15 @@ pub(super) fn render(
                 .find(|p| p.id == i.peripheral_id)
                 .and_then(|p| p.sci.as_ref())
                 .ok_or("缺少 SCI 配置。")?;
-            ("#include \"c2837x_block_sci.h\"\n".into(),format!("const C2837xBlock_SciDescriptor c2837x_block_@NAME@_sci_descriptor = {};\nextern C2837xBlock_SciChannel c2837x_block_@NAME@_iodevice_channel;",super::dsp_project::descriptor(descriptor)),"extern const C2837xBlock_SciDescriptor c2837x_block_@NAME@_sci_descriptor;\nC2837xBlock_SciChannel c2837x_block_@NAME@_iodevice_channel = C2837X_BLOCK_SCI_CHANNEL_INITIALIZER(&c2837x_block_@NAME@_sci_descriptor);".into(),"c2837x_block_sci_iodevice_ops")
+            ("#include \"f28377d_sci.h\"\n".into(),format!("const F28377dSciDescriptor pil_@NAME@_sci_descriptor = {};\nextern F28377dSciChannel pil_@NAME@_iodevice_channel;",super::dsp_project::descriptor(descriptor)),"extern const F28377dSciDescriptor pil_@NAME@_sci_descriptor;\nF28377dSciChannel pil_@NAME@_iodevice_channel = F28377D_SCI_CHANNEL_INITIALIZER(&pil_@NAME@_sci_descriptor);".into(),"f28377d_sci_iodevice_ops")
         }
         Channel::NdkUdp { port } => {
             defines = format!("#define {m}_UDP_PORT {port}u\n");
             (
                 "#include \"c6655_ndk_udp.h\"\n".into(),
-                "extern C6655NdkUdpChannel c2837x_block_@NAME@_iodevice_channel;".into(),
+                "extern C6655NdkUdpChannel pil_@NAME@_iodevice_channel;".into(),
                 format!(
-                    "C6655NdkUdpChannel c2837x_block_@NAME@_iodevice_channel = C6655_NDK_UDP_CHANNEL_INITIALIZER({m}_UDP_PORT);"
+                    "C6655NdkUdpChannel pil_@NAME@_iodevice_channel = C6655_NDK_UDP_CHANNEL_INITIALIZER({m}_UDP_PORT);"
                 ),
                 "c6655_ndk_udp_ops",
             )
@@ -74,7 +74,7 @@ pub(super) fn render(
     let config = super::render(
         include_str!("templates/dsp_config.h.in"),
         &[
-            ("GUARD", format!("C2837X_BLOCK_{m}_CONFIG_H")),
+            ("GUARD", format!("PIL_{m}_CONFIG_H")),
             ("PROTOCOL", "0001".into()),
             ("HASH", format!("{:08X}", l.hash)),
             ("INPUT_DATA", l.input_data_octets.to_string()),
@@ -91,25 +91,25 @@ pub(super) fn render(
             ("SUPPORT_CHECKS", checks),
         ],
     )
-    .replace("F28x_Project.h", "c2837x_block_types.h");
+    .replace("F28x_Project.h", "pil_types.h");
     let config_c = super::render(
         include_str!("templates/dsp_config.c.in"),
         &[
             ("INCLUDES", include.clone()),
             ("DECLARATIONS", decl),
             ("OPS", format!("&{ops}")),
-            ("CHANNEL", "&c2837x_block_@NAME@_iodevice_channel".into()),
+            ("CHANNEL", "&pil_@NAME@_iodevice_channel".into()),
         ],
     );
     let algorithm_h = super::render(
         include_str!("templates/dsp_algorithm.h.in"),
         &[
-            ("GUARD", format!("C2837X_BLOCK_{m}_ALGORITHM_H")),
+            ("GUARD", format!("PIL_{m}_ALGORITHM_H")),
             ("INPUT_STRUCT", structure(&a.inputs, "InputData", c6655)),
             ("OUTPUT_STRUCT", structure(&a.outputs, "OutputData", c6655)),
         ],
     )
-    .replace("F28x_Project.h", "c2837x_block_types.h");
+    .replace("F28x_Project.h", "pil_types.h");
     for (relative, text, category) in [
         (
             format!("instances/{0}/{0}_config.h", n.name),
@@ -120,7 +120,13 @@ pub(super) fn render(
             format!("instances/{0}/{0}_user_config.h", n.name),
             super::render(
                 include_str!("templates/dsp_user_config.h.in"),
-                &[("GUARD", format!("C2837X_BLOCK_{m}_USER_CONFIG_H"))],
+                &[
+                    ("GUARD", format!("PIL_{m}_USER_CONFIG_H")),
+                    (
+                        "TRANSFER_TIMEOUT",
+                        devices::DEFAULT_TRANSFER_TIMEOUT_MS.to_string(),
+                    ),
+                ],
             ),
             Category::User,
         ),

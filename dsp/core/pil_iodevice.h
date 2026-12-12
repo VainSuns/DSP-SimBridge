@@ -1,20 +1,20 @@
-#ifndef C2837X_BLOCK_IODEVICE_H
-#define C2837X_BLOCK_IODEVICE_H
+#ifndef PIL_IODEVICE_H
+#define PIL_IODEVICE_H
 
-#include "c2837x_block_types.h"
+#include "pil_types.h"
 
 typedef enum
 {
-    C2837X_IODEVICE_CONNECTION_CLOSED = 0,
-    C2837X_IODEVICE_CONNECTION_OPEN,
-    C2837X_IODEVICE_CONNECTION_LISTENING,
-    C2837X_IODEVICE_CONNECTION_CONNECTED,
-    C2837X_IODEVICE_CONNECTION_PEER_CLOSED,
-    C2837X_IODEVICE_CONNECTION_ERROR
-} C2837xBlock_IoConnectionState;
+    PIL_IODEVICE_CONNECTION_CLOSED = 0,
+    PIL_IODEVICE_CONNECTION_OPEN,
+    PIL_IODEVICE_CONNECTION_LISTENING,
+    PIL_IODEVICE_CONNECTION_CONNECTED,
+    PIL_IODEVICE_CONNECTION_PEER_CLOSED,
+    PIL_IODEVICE_CONNECTION_ERROR
+} Pil_IoConnectionState;
 
-#define C2837X_IODEVICE_ERROR (-1)
-#define C2837X_IODEVICE_DISCONNECTED (-2)
+#define PIL_IODEVICE_ERROR (-1)
+#define PIL_IODEVICE_DISCONNECTED (-2)
 
 /* Initialize each context once before use. Every operation is non-blocking;
  * negative results distinguish device failure from confirmed peer closure.
@@ -32,6 +32,6 @@ typedef struct
     /* Every valid positive receive/send result is an even wire-octet count. */
     /* >0: DONE, 0: BUSY, <0: ERROR. Already closed is DONE. */
     int16 (*close)(void *channel);
-} C2837xBlock_IoDeviceOps;
+} Pil_IoDeviceOps;
 
-#endif /* C2837X_BLOCK_IODEVICE_H */
+#endif /* PIL_IODEVICE_H */

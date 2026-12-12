@@ -187,8 +187,8 @@ static int error_has_lengths(const AxisAlphaPcError *error,
     uint16_t expected, uint16_t actual)
 {
     return error != NULL &&
-        (error->available & C2837X_PC_ERROR_HAS_EXPECTED_LENGTH) != 0u &&
-        (error->available & C2837X_PC_ERROR_HAS_ACTUAL_LENGTH) != 0u &&
+        (error->available & PIL_PC_ERROR_HAS_EXPECTED_LENGTH) != 0u &&
+        (error->available & PIL_PC_ERROR_HAS_ACTUAL_LENGTH) != 0u &&
         error->expected_length == expected && error->actual_length == actual;
 }
 

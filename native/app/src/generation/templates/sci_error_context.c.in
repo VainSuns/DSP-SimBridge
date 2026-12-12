@@ -1,8 +1,8 @@
 static void @NAME@_sfun_restore_error_context(@TYPED@SfunContext *context,
-    c2837x_pc_error_t *error)
+    pil_pc_error_t *error)
 {
     if (context != NULL && error != NULL) {
-        c2837x_pc_error_set_com_and_actual_baud(error,
+        pil_pc_error_set_com_and_actual_baud(error,
             context->logical_com_number, @MACRO@_SFUN_REQUESTED_BAUD,
             @MACRO@_SFUN_ACTUAL_BAUD);
     }

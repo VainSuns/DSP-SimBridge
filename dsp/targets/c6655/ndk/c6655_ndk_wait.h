@@ -14,6 +14,6 @@ typedef struct {
     Uint32 (*time_us)(void);
 } C6655NdkWait;
 int c6655_ndk_wait(void *context, C6655IoWaitItem *items, Uint16 count, Uint32 wait_us);
-/* Clear wait registrations between cycles without discarding failed close handles. */
+/* Clear wait registrations and backoff timers between network cycles. */
 void c6655_ndk_wait_reset(C6655NdkWait *wait);
 #endif

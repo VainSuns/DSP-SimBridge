@@ -114,8 +114,8 @@ pub(super) fn render(
     );
     if serial {
         text = text
-            .replace("@TYPED@PcError", "c2837x_pc_error_t")
-            .replace("@MACRO@_PC_ERROR_", "C2837X_PC_ERROR_");
+            .replace("@TYPED@PcError", "pil_pc_error_t")
+            .replace("@MACRO@_PC_ERROR_", "PIL_PC_ERROR_");
     }
     names.render(&text)
 }

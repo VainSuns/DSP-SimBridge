@@ -327,13 +327,13 @@ Interface Hash 描述协议接口，包含 protocol version、wire byte order、
 构建脚本会检查常见环境和文件问题，包括：
 
 ~~~text
-C2837xBlock:MexBuild:ForeignMexLoaded
-C2837xBlock:MexBuild:MexStillLoaded
-C2837xBlock:MexBuild:CompilerUnavailable
-C2837xBlock:MexBuild:SimulinkUnavailable
-C2837xBlock:MexBuild:MissingFile
-C2837xBlock:MexBuild:DirectoryNotWritable
-C2837xBlock:MexBuild:UnsupportedPlatform
+PIL:MexBuild:ForeignMexLoaded
+PIL:MexBuild:MexStillLoaded
+PIL:MexBuild:CompilerUnavailable
+PIL:MexBuild:SimulinkUnavailable
+PIL:MexBuild:MissingFile
+PIL:MexBuild:DirectoryNotWritable
+PIL:MexBuild:UnsupportedPlatform
 ~~~
 
 SCI 在非 Windows 主机上会报告 UnsupportedPlatform。运行时失败不会触发

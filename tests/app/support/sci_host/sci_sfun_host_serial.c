@@ -1,4 +1,4 @@
-#include "c2837x_block_pc_serial.h"
+#include "pil_pc_serial.h"
 #include "sci_sfun_host_serial_test.h"
 
 #include <stdarg.h>
@@ -13,7 +13,7 @@ static uint32_t mock_open_com_number;
 static uint32_t mock_purge_flags;
 static uint32_t mock_sim_stop_timeout;
 static uint32_t mock_deadline_timeout_ms;
-static const c2837x_pc_serial_deadline_t *first_receive_deadline;
+static const pil_pc_serial_deadline_t *first_receive_deadline;
 static int same_receive_deadline;
 static int same_send_deadline;
 static int active_frame;
@@ -37,12 +37,12 @@ static void append_log(const char *format, ...)
     }
 }
 
-static void set_serial_error(c2837x_pc_serial_t *serial,
-    c2837x_pc_serial_error_t *error, c2837x_pc_serial_error_kind_t kind,
+static void set_serial_error(pil_pc_serial_t *serial,
+    pil_pc_serial_error_t *error, pil_pc_serial_error_kind_t kind,
     const char *operation, uint32_t requested, uint32_t transferred,
     uint32_t os_error)
 {
-    c2837x_pc_serial_error_reset(error, operation);
+    pil_pc_serial_error_reset(error, operation);
     if (error != NULL) {
         error->kind = kind;
         error->com_number = serial != NULL ? serial->com_number : 0u;
@@ -53,22 +53,22 @@ static void set_serial_error(c2837x_pc_serial_t *serial,
     }
 }
 
-static c2837x_pc_error_kind_t pc_error_kind_for_serial(
-    c2837x_pc_serial_error_kind_t kind)
+static pil_pc_error_kind_t pc_error_kind_for_serial(
+    pil_pc_serial_error_kind_t kind)
 {
     switch (kind) {
-    case C2837X_PC_SERIAL_ERROR_NONE:
-        return C2837X_PC_ERROR_NONE;
-    case C2837X_PC_SERIAL_ERROR_ARGUMENT:
-        return C2837X_PC_ERROR_ARGUMENT;
-    case C2837X_PC_SERIAL_ERROR_TIMEOUT:
-        return C2837X_PC_ERROR_TIMEOUT;
-    case C2837X_PC_SERIAL_ERROR_OS:
-        return C2837X_PC_ERROR_SERIAL;
-    case C2837X_PC_SERIAL_ERROR_INTERNAL:
-        return C2837X_PC_ERROR_INTERNAL;
+    case PIL_PC_SERIAL_ERROR_NONE:
+        return PIL_PC_ERROR_NONE;
+    case PIL_PC_SERIAL_ERROR_ARGUMENT:
+        return PIL_PC_ERROR_ARGUMENT;
+    case PIL_PC_SERIAL_ERROR_TIMEOUT:
+        return PIL_PC_ERROR_TIMEOUT;
+    case PIL_PC_SERIAL_ERROR_OS:
+        return PIL_PC_ERROR_SERIAL;
+    case PIL_PC_SERIAL_ERROR_INTERNAL:
+        return PIL_PC_ERROR_INTERNAL;
     default:
-        return C2837X_PC_ERROR_INTERNAL;
+        return PIL_PC_ERROR_INTERNAL;
     }
 }
 
@@ -123,7 +123,7 @@ int sci_host_mock_same_receive_deadline(void)
     return same_receive_deadline;
 }
 
-void c2837x_pc_serial_error_reset(c2837x_pc_serial_error_t *error,
+void pil_pc_serial_error_reset(pil_pc_serial_error_t *error,
     const char *operation)
 {
     if (error != NULL) {
@@ -132,9 +132,9 @@ void c2837x_pc_serial_error_reset(c2837x_pc_serial_error_t *error,
     }
 }
 
-void c2837x_pc_serial_error_to_pc_error(
-    const c2837x_pc_serial_error_t *serial_error, const char *instance,
-    const char *stage, uint32_t generated_baud, c2837x_pc_error_t *error)
+void pil_pc_serial_error_to_pc_error(
+    const pil_pc_serial_error_t *serial_error, const char *instance,
+    const char *stage, uint32_t generated_baud, pil_pc_error_t *error)
 {
     const char *resolved_stage = stage;
     uint32_t baud = generated_baud;
@@ -146,47 +146,47 @@ void c2837x_pc_serial_error_to_pc_error(
     if (serial_error != NULL && baud == 0u) {
         baud = serial_error->requested_baud;
     }
-    c2837x_pc_error_reset(error, instance, resolved_stage);
+    pil_pc_error_reset(error, instance, resolved_stage);
     if (error == NULL) return;
-    error->kind = serial_error == NULL ? C2837X_PC_ERROR_ARGUMENT :
+    error->kind = serial_error == NULL ? PIL_PC_ERROR_ARGUMENT :
         pc_error_kind_for_serial(serial_error->kind);
-    c2837x_pc_error_set_com_and_baud(error,
+    pil_pc_error_set_com_and_baud(error,
         serial_error != NULL ? serial_error->com_number : 0u, baud);
     if (serial_error == NULL) return;
     if (serial_error->requested_bytes != 0u ||
             serial_error->transferred_bytes != 0u) {
-        c2837x_pc_error_set_lengths(error, serial_error->requested_bytes,
+        pil_pc_error_set_lengths(error, serial_error->requested_bytes,
             serial_error->transferred_bytes);
     }
-    if (serial_error->kind == C2837X_PC_SERIAL_ERROR_OS) {
-        error->available |= C2837X_PC_ERROR_HAS_OS_ERROR |
-            C2837X_PC_ERROR_HAS_OS_ERROR_CODE;
+    if (serial_error->kind == PIL_PC_SERIAL_ERROR_OS) {
+        error->available |= PIL_PC_ERROR_HAS_OS_ERROR |
+            PIL_PC_ERROR_HAS_OS_ERROR_CODE;
         error->os_error = (int)serial_error->os_error;
         error->os_error_code = serial_error->os_error;
-        c2837x_pc_error_set_system_error_text(error, "mock_os_error");
+        pil_pc_error_set_system_error_text(error, "mock_os_error");
     }
 }
 
-int c2837x_pc_serial_init(c2837x_pc_serial_t *serial,
-    c2837x_pc_serial_error_t *error)
+int pil_pc_serial_init(pil_pc_serial_t *serial,
+    pil_pc_serial_error_t *error)
 {
     if (serial == NULL) {
-        set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_ARGUMENT,
+        set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_ARGUMENT,
             "serial_init", 0u, 0u, 0u);
         return -1;
     }
     memset(serial, 0, sizeof(*serial));
     serial->initialized = 1;
-    c2837x_pc_serial_error_reset(error, "serial_init");
+    pil_pc_serial_error_reset(error, "serial_init");
     append_log("init;");
     return 0;
 }
 
-int c2837x_pc_serial_open(c2837x_pc_serial_t *serial,
-    uint32_t logical_com_number, c2837x_pc_serial_error_t *error)
+int pil_pc_serial_open(pil_pc_serial_t *serial,
+    uint32_t logical_com_number, pil_pc_serial_error_t *error)
 {
     if (serial == NULL || !serial->initialized || logical_com_number == 0u) {
-        set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_ARGUMENT,
+        set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_ARGUMENT,
             "open", 0u, 0u, 0u);
         return -1;
     }
@@ -194,76 +194,76 @@ int c2837x_pc_serial_open(c2837x_pc_serial_t *serial,
     mock_open_com_number = logical_com_number;
     append_log("open(%lu);", (unsigned long)logical_com_number);
     if (mock_mode == SCI_HOST_MOCK_SERIAL_OPEN_OS) {
-        set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_OS, "open",
+        set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_OS, "open",
             0u, 0u, 5u);
         return -1;
     }
     serial->native_handle = (uintptr_t)1u;
     serial->valid = 1;
-    c2837x_pc_serial_error_reset(error, "open");
+    pil_pc_serial_error_reset(error, "open");
     return 0;
 }
 
-int c2837x_pc_serial_configure(c2837x_pc_serial_t *serial,
-    uint32_t requested_baud, c2837x_pc_serial_error_t *error)
+int pil_pc_serial_configure(pil_pc_serial_t *serial,
+    uint32_t requested_baud, pil_pc_serial_error_t *error)
 {
     if (serial == NULL || !serial->valid || requested_baud == 0u) {
-        set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_ARGUMENT,
+        set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_ARGUMENT,
             "configure", 0u, 0u, 0u);
         return -1;
     }
     serial->requested_baud = requested_baud;
     mock_configured_baud = requested_baud;
     append_log("configure(%lu);", (unsigned long)requested_baud);
-    c2837x_pc_serial_error_reset(error, "configure");
+    pil_pc_serial_error_reset(error, "configure");
     return 0;
 }
 
-int c2837x_pc_serial_purge(c2837x_pc_serial_t *serial, uint32_t flags,
-    c2837x_pc_serial_error_t *error)
+int pil_pc_serial_purge(pil_pc_serial_t *serial, uint32_t flags,
+    pil_pc_serial_error_t *error)
 {
     if (serial == NULL || !serial->valid) {
-        set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_ARGUMENT,
+        set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_ARGUMENT,
             "purge", 0u, 0u, 0u);
         return -1;
     }
     mock_purge_flags = flags;
     append_log("purge(%lu);", (unsigned long)flags);
-    c2837x_pc_serial_error_reset(error, "purge");
+    pil_pc_serial_error_reset(error, "purge");
     return 0;
 }
 
-int c2837x_pc_serial_deadline_start(const c2837x_pc_serial_t *serial,
-    uint32_t timeout_ms, c2837x_pc_serial_deadline_t *deadline,
-    c2837x_pc_serial_error_t *error)
+int pil_pc_serial_deadline_start(const pil_pc_serial_t *serial,
+    uint32_t timeout_ms, pil_pc_serial_deadline_t *deadline,
+    pil_pc_serial_error_t *error)
 {
     if (serial == NULL || !serial->valid || deadline == NULL) {
-        set_serial_error((c2837x_pc_serial_t *)(uintptr_t)serial, error,
-            C2837X_PC_SERIAL_ERROR_ARGUMENT, "serial_deadline_start",
+        set_serial_error((pil_pc_serial_t *)(uintptr_t)serial, error,
+            PIL_PC_SERIAL_ERROR_ARGUMENT, "serial_deadline_start",
             0u, 0u, 0u);
         return -1;
     }
     (void)deadline;
     mock_deadline_timeout_ms = timeout_ms;
-    c2837x_pc_serial_error_reset(error, "serial_deadline_start");
+    pil_pc_serial_error_reset(error, "serial_deadline_start");
     return 0;
 }
 
-int c2837x_pc_serial_deadline_remaining(
-    const c2837x_pc_serial_t *serial,
-    const c2837x_pc_serial_deadline_t *deadline, uint32_t *remaining_ms,
-    int *expired, c2837x_pc_serial_error_t *error)
+int pil_pc_serial_deadline_remaining(
+    const pil_pc_serial_t *serial,
+    const pil_pc_serial_deadline_t *deadline, uint32_t *remaining_ms,
+    int *expired, pil_pc_serial_error_t *error)
 {
     if (serial == NULL || !serial->valid || deadline == NULL ||
             remaining_ms == NULL || expired == NULL) {
-        set_serial_error((c2837x_pc_serial_t *)(uintptr_t)serial, error,
-            C2837X_PC_SERIAL_ERROR_ARGUMENT, "serial_deadline_remaining",
+        set_serial_error((pil_pc_serial_t *)(uintptr_t)serial, error,
+            PIL_PC_SERIAL_ERROR_ARGUMENT, "serial_deadline_remaining",
             0u, 0u, 0u);
         return -1;
     }
     *remaining_ms = mock_deadline_timeout_ms;
     *expired = 0;
-    c2837x_pc_serial_error_reset(error, "serial_deadline_remaining");
+    pil_pc_serial_error_reset(error, "serial_deadline_remaining");
     return 0;
 }
 
@@ -286,15 +286,15 @@ static void write_le32(uint8_t *data, uint32_t value)
     data[3] = (uint8_t)((value >> 24) & 0xffu);
 }
 
-int c2837x_pc_serial_send_all_until(c2837x_pc_serial_t *serial,
+int pil_pc_serial_send_all_until(pil_pc_serial_t *serial,
     const uint8_t *data, uint32_t length,
-    const c2837x_pc_serial_deadline_t *deadline,
-    c2837x_pc_serial_error_t *error)
+    const pil_pc_serial_deadline_t *deadline,
+    pil_pc_serial_error_t *error)
 {
     uint16_t type;
     if (serial == NULL || !serial->valid || data == NULL || deadline == NULL ||
             length < 4u) {
-        set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_ARGUMENT,
+        set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_ARGUMENT,
             "serial_write", length, 0u, 0u);
         return -1;
     }
@@ -314,18 +314,18 @@ int c2837x_pc_serial_send_all_until(c2837x_pc_serial_t *serial,
         append_log("send(%u,%lu);", (unsigned int)type,
             (unsigned long)mock_deadline_timeout_ms);
     }
-    c2837x_pc_serial_error_reset(error, "serial_write");
+    pil_pc_serial_error_reset(error, "serial_write");
     return 0;
 }
 
-int c2837x_pc_serial_recv_exact_until(c2837x_pc_serial_t *serial,
+int pil_pc_serial_recv_exact_until(pil_pc_serial_t *serial,
     uint8_t *data, uint32_t length,
-    const c2837x_pc_serial_deadline_t *deadline,
-    c2837x_pc_serial_error_t *error)
+    const pil_pc_serial_deadline_t *deadline,
+    pil_pc_serial_error_t *error)
 {
     if (serial == NULL || !serial->valid || data == NULL || deadline == NULL ||
             length == 0u) {
-        set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_ARGUMENT,
+        set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_ARGUMENT,
             "serial_read", length, 0u, 0u);
         return -1;
     }
@@ -357,7 +357,7 @@ int c2837x_pc_serial_recv_exact_until(c2837x_pc_serial_t *serial,
             if (mock_mode == SCI_HOST_MOCK_STEP_TIMEOUT) {
                 data[0] = 0u;
                 serial->last_transfer_count = 1u;
-                set_serial_error(serial, error, C2837X_PC_SERIAL_ERROR_TIMEOUT,
+                set_serial_error(serial, error, PIL_PC_SERIAL_ERROR_TIMEOUT,
                     "serial_read", length, 1u, 0u);
                 return -1;
             }
@@ -368,34 +368,34 @@ int c2837x_pc_serial_recv_exact_until(c2837x_pc_serial_t *serial,
         }
     }
     serial->last_transfer_count = length;
-    c2837x_pc_serial_error_reset(error, "serial_read");
+    pil_pc_serial_error_reset(error, "serial_read");
     return 0;
 }
 
-int c2837x_pc_serial_send_all(c2837x_pc_serial_t *serial,
+int pil_pc_serial_send_all(pil_pc_serial_t *serial,
     const uint8_t *data, uint32_t length, uint32_t timeout_ms,
-    c2837x_pc_serial_error_t *error)
+    pil_pc_serial_error_t *error)
 {
-    c2837x_pc_serial_deadline_t deadline;
-    if (c2837x_pc_serial_deadline_start(serial, timeout_ms, &deadline, error) != 0) {
+    pil_pc_serial_deadline_t deadline;
+    if (pil_pc_serial_deadline_start(serial, timeout_ms, &deadline, error) != 0) {
         return -1;
     }
-    return c2837x_pc_serial_send_all_until(serial, data, length, &deadline,
+    return pil_pc_serial_send_all_until(serial, data, length, &deadline,
         error);
 }
 
-int c2837x_pc_serial_recv_exact(c2837x_pc_serial_t *serial, uint8_t *data,
-    uint32_t length, uint32_t timeout_ms, c2837x_pc_serial_error_t *error)
+int pil_pc_serial_recv_exact(pil_pc_serial_t *serial, uint8_t *data,
+    uint32_t length, uint32_t timeout_ms, pil_pc_serial_error_t *error)
 {
-    c2837x_pc_serial_deadline_t deadline;
-    if (c2837x_pc_serial_deadline_start(serial, timeout_ms, &deadline, error) != 0) {
+    pil_pc_serial_deadline_t deadline;
+    if (pil_pc_serial_deadline_start(serial, timeout_ms, &deadline, error) != 0) {
         return -1;
     }
-    return c2837x_pc_serial_recv_exact_until(serial, data, length, &deadline,
+    return pil_pc_serial_recv_exact_until(serial, data, length, &deadline,
         error);
 }
 
-void c2837x_pc_serial_close(c2837x_pc_serial_t *serial)
+void pil_pc_serial_close(pil_pc_serial_t *serial)
 {
     if (serial != NULL && serial->valid) {
         append_log("close;");
@@ -404,12 +404,12 @@ void c2837x_pc_serial_close(c2837x_pc_serial_t *serial)
     }
 }
 
-int c2837x_pc_serial_is_valid(const c2837x_pc_serial_t *serial)
+int pil_pc_serial_is_valid(const pil_pc_serial_t *serial)
 {
     return serial != NULL && serial->valid != 0;
 }
 
-int c2837x_pc_serial_get_system_error_text(uint32_t os_error,
+int pil_pc_serial_get_system_error_text(uint32_t os_error,
     char *buffer, size_t capacity)
 {
     int written;

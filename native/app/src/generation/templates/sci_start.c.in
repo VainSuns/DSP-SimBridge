@@ -16,7 +16,7 @@ static void mdlStart(SimStruct *S)
         return;
     }
     context->logical_com_number = com_number;
-    if (c2837x_pc_serial_init(&context->serial,
+    if (pil_pc_serial_init(&context->serial,
             &context->serial_error) != 0) {
         @NAME@_sfun_set_serial_error(context, "serial_init", com_number);
         message = @NAME@_sfun_error_text(S, &context->error,
@@ -26,7 +26,7 @@ static void mdlStart(SimStruct *S)
         ssSetErrorStatus(S, message);
         return;
     }
-    if (c2837x_pc_serial_open(&context->serial, com_number,
+    if (pil_pc_serial_open(&context->serial, com_number,
             &context->serial_error) != 0) {
         @NAME@_sfun_set_serial_error(context, "serial_open", com_number);
         message = @NAME@_sfun_error_text(S, &context->error,
@@ -36,7 +36,7 @@ static void mdlStart(SimStruct *S)
         ssSetErrorStatus(S, message);
         return;
     }
-    if (c2837x_pc_serial_configure(&context->serial,
+    if (pil_pc_serial_configure(&context->serial,
             @MACRO@_SFUN_REQUESTED_BAUD, &context->serial_error) != 0) {
         @NAME@_sfun_set_serial_error(context, "serial_configure", com_number);
         message = @NAME@_sfun_error_text(S, &context->error,
@@ -46,8 +46,8 @@ static void mdlStart(SimStruct *S)
         ssSetErrorStatus(S, message);
         return;
     }
-    if (c2837x_pc_serial_purge(&context->serial,
-            C2837X_PC_SERIAL_PURGE_RX | C2837X_PC_SERIAL_PURGE_TX,
+    if (pil_pc_serial_purge(&context->serial,
+            PIL_PC_SERIAL_PURGE_RX | PIL_PC_SERIAL_PURGE_TX,
             &context->serial_error) != 0) {
         @NAME@_sfun_set_serial_error(context, "serial_purge", com_number);
         message = @NAME@_sfun_error_text(S, &context->error,
@@ -57,8 +57,8 @@ static void mdlStart(SimStruct *S)
         ssSetErrorStatus(S, message);
         return;
     }
-    c2837x_pc_error_reset(&context->error, "@NAME@", "sim_start");
-    c2837x_pc_error_set_com_and_actual_baud(&context->error, com_number,
+    pil_pc_error_reset(&context->error, "@NAME@", "sim_start");
+    pil_pc_error_set_com_and_actual_baud(&context->error, com_number,
         @MACRO@_SFUN_REQUESTED_BAUD, @MACRO@_SFUN_ACTUAL_BAUD);
     if (@NAME@_protocol_send_sim_start(&context->serial,
             @MACRO@_SFUN_PROTOCOL_VERSION, @MACRO@_SFUN_INTERFACE_HASH,

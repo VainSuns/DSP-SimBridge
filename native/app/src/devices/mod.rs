@@ -20,6 +20,8 @@ use std::collections::{HashMap, HashSet};
 /// First-release IoDevice budget per C6655 NDK module, independent of FD_SETSIZE.
 pub const NDK_CHANNEL_LIMIT: usize = 16;
 pub const W5300_SOCKET_COUNT: u16 = 8;
+/// Initial DSP transfer and Host step budgets. Generated user headers remain editable.
+pub const DEFAULT_TRANSFER_TIMEOUT_MS: u32 = 1000;
 
 #[derive(Clone, Debug)]
 pub enum HostBinding {
@@ -228,6 +230,20 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
                     "binding",
                     &device.name,
                 );
+                if let Some(message) = interface
+                    .as_ref()
+                    .and_then(|layout| sci::timeout_warning(serial.baud, layout))
+                {
+                    issues.push(Issue {
+                        severity: Severity::Warning,
+                        selection: Selection::Peripheral {
+                            target: target.id,
+                            peripheral: peripheral.id,
+                        },
+                        field: "baud",
+                        message,
+                    });
+                }
                 HostBinding::Serial { baud: serial.baud }
             }
             (Channel::NdkUdp { port }, PeripheralSettings::Ndk(net), TargetKind::C6655) => {
@@ -692,6 +708,32 @@ mod tests {
             serial.rx_gpio = "GPIO9".into();
         }
         assert!(resolve(&project).resolved.is_some());
+    }
+    #[test]
+    fn sci_warns_only_when_a_single_frame_exceeds_the_default_timeout() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut project = project(directory.path());
+        let mut serial = default_serial("SCI-A");
+        serial.rx_gpio = "GPIO9".into();
+        serial.tx_gpio = "GPIO8".into();
+        serial.baud = 9600;
+        project.targets[0].peripherals[0].settings = PeripheralSettings::Sci(serial);
+        project.io_devices[0].channel = Channel::Serial;
+
+        // At 9600 baud, 960 octets take one second. Each step frame adds 8 octets.
+        for (input, output, warn) in [(128, 128, false), (239, 1, true), (1, 239, true)] {
+            project.algorithms[0].inputs[0].dimension = input;
+            project.algorithms[0].outputs[0].dimension = output;
+            let result = resolve_content(&project);
+            assert!(result.resolved.is_some());
+            assert_eq!(
+                result
+                    .issues
+                    .iter()
+                    .any(|issue| issue.severity == Severity::Warning && issue.field == "baud"),
+                warn
+            );
+        }
     }
     #[test]
     fn ndk_channels_have_one_stack_port_scope_and_udp_payload_limit() {

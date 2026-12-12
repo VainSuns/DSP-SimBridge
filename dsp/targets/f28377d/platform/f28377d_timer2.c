@@ -1,13 +1,13 @@
-#include "c2837x_block_platform.h"
+#include "f28377d_platform.h"
 
-#if (C2837X_BLOCK_CPU_CLOCK_MHZ < 1u) || \
-    (C2837X_BLOCK_CPU_CLOCK_MHZ > 65536u)
-#error "C2837X_BLOCK_CPU_CLOCK_MHZ cannot produce a 1 MHz CPU Timer 2 clock"
+#if (F28377D_CPU_CLOCK_MHZ < 1u) || \
+    (F28377D_CPU_CLOCK_MHZ > 65536u)
+#error "F28377D_CPU_CLOCK_MHZ cannot produce a 1 MHz CPU Timer 2 clock"
 #endif
 
-int16 c2837x_block_timer2_init(void)
+int16 f28377d_timer2_init(void)
 {
-    const Uint16 prescaler = (Uint16)(C2837X_BLOCK_CPU_CLOCK_MHZ - 1u);
+    const Uint16 prescaler = (Uint16)(F28377D_CPU_CLOCK_MHZ - 1u);
 
     CpuTimer2Regs.TCR.bit.TSS = 1u;
     CpuTimer2Regs.PRD.all = 0xFFFFFFFFu;
@@ -33,7 +33,7 @@ int16 c2837x_block_timer2_init(void)
     return 0;
 }
 
-Uint32 c2837x_block_time_us(void)
+Uint32 pil_time_us(void)
 {
     return ~CpuTimer2Regs.TIM.all;
 }

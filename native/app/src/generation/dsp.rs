@@ -24,14 +24,14 @@ pub(super) fn target(
         result,
         root,
         "",
-        "core/c2837x_block.h",
-        "core/c2837x_block_types.h",
-        "core/c2837x_block_protocol.h",
-        "core/c2837x_block_iodevice.h",
-        "core/c2837x_block.c",
-        "core/c2837x_block_protocol.c",
-        "core/c2837x_block_internal.h",
-        "core/c2837x_block_config_internal.h"
+        "core/pil.h",
+        "core/pil_types.h",
+        "core/pil_protocol.h",
+        "core/pil_iodevice.h",
+        "core/pil.c",
+        "core/pil_protocol.c",
+        "core/pil_internal.h",
+        "core/pil_config_internal.h"
     );
     let tcp = instances
         .iter()
@@ -47,22 +47,22 @@ pub(super) fn target(
             result,
             root,
             "targets/f28377d/",
-            "platform/c2837x_block_platform.h",
-            "platform/c2837x_block_platform.c",
-            "platform/c2837x_block_timer2.c"
+            "platform/f28377d_platform.h",
+            "platform/f28377d_platform.c",
+            "platform/f28377d_timer2.c"
         );
         if tcp || udp {
             core!(
                 result,
                 root,
                 "targets/f28377d/",
-                "w5300/c2837x_w5300_device.h",
-                "w5300/c2837x_w5300_device.c",
-                "w5300/c2837x_w5300_regs.h",
-                "w5300/c2837x_w5300_hal.h",
-                "w5300/c2837x_w5300_socket.h",
-                "w5300/c2837x_w5300_hal.c",
-                "w5300/c2837x_w5300_socket.c"
+                "w5300/f28377d_w5300_device.h",
+                "w5300/f28377d_w5300_device.c",
+                "w5300/f28377d_w5300_regs.h",
+                "w5300/f28377d_w5300_hal.h",
+                "w5300/f28377d_w5300_socket.h",
+                "w5300/f28377d_w5300_hal.c",
+                "w5300/f28377d_w5300_socket.c"
             );
         }
         if tcp {
@@ -70,8 +70,8 @@ pub(super) fn target(
                 result,
                 root,
                 "targets/f28377d/",
-                "w5300/c2837x_w5300_channel.h",
-                "w5300/c2837x_w5300_channel.c"
+                "w5300/f28377d_w5300_channel.h",
+                "w5300/f28377d_w5300_channel.c"
             );
         }
         if udp {
@@ -79,8 +79,8 @@ pub(super) fn target(
                 result,
                 root,
                 "targets/f28377d/",
-                "w5300/c2837x_w5300_udp_channel.h",
-                "w5300/c2837x_w5300_udp_channel.c"
+                "w5300/f28377d_w5300_udp_channel.h",
+                "w5300/f28377d_w5300_udp_channel.c"
             );
         }
         if sci {
@@ -88,13 +88,27 @@ pub(super) fn target(
                 result,
                 root,
                 "targets/f28377d/",
-                "sci/c2837x_block_sci.h",
-                "sci/c2837x_block_sci.c"
+                "sci/f28377d_sci.h",
+                "sci/f28377d_sci.c"
             );
         }
     } else {
         super::c6655::assets(root, result);
     }
+    let (owner, platform) = if c6655 {
+        ("C6655", "c6655_platform.h")
+    } else {
+        ("F28377D", "f28377d_platform.h")
+    };
+    add(
+        result,
+        root,
+        "platform/pil_platform.h",
+        Category::Generated,
+        owner,
+        None,
+        format!("#ifndef PIL_PLATFORM_H\n#define PIL_PLATFORM_H\n#include \"{platform}\"\n#endif\n"),
+    );
     super::dsp_project::render(project, target, &instances, root, result, tcp || udp, sci)?;
     for instance in &instances {
         super::dsp_instance::render(

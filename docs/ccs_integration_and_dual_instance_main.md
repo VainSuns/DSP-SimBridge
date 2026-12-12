@@ -23,23 +23,25 @@
 公共 DSP 文件始终存在：
 
 ~~~text
-core/c2837x_block.h
-core/c2837x_block_protocol.h
-core/c2837x_block_iodevice.h
-core/c2837x_block.c
-core/c2837x_block_protocol.c
-core/c2837x_block_internal.h
-core/c2837x_block_config_internal.h
-platform/c2837x_block_platform.h
-platform/c2837x_block_platform.c
-platform/c2837x_block_timer2.c
+core/pil.h
+core/pil_types.h
+core/pil_protocol.h
+core/pil_iodevice.h
+core/pil.c
+core/pil_protocol.c
+core/pil_internal.h
+core/pil_config_internal.h
+platform/pil_platform.h
+platform/f28377d_platform.h
+platform/f28377d_platform.c
+platform/f28377d_timer2.c
 ~~~
 
 工程描述文件始终由生成器提供：
 
 ~~~text
-project/c2837x_block_project.h
-project/c2837x_block_project.c
+project/pil_project.h
+project/pil_project.c
 ~~~
 
 ### W5300 条件文件
@@ -47,27 +49,27 @@ project/c2837x_block_project.c
 只要工程中存在 W5300/TCP 或 W5300/UDP 实例，就会生成共享 W5300 文件：
 
 ~~~text
-w5300/c2837x_w5300_regs.h
-w5300/c2837x_w5300_device.h
-w5300/c2837x_w5300_device.c
-w5300/c2837x_w5300_hal.h
-w5300/c2837x_w5300_socket.h
-w5300/c2837x_w5300_hal.c
-w5300/c2837x_w5300_socket.c
+w5300/f28377d_w5300_regs.h
+w5300/f28377d_w5300_device.h
+w5300/f28377d_w5300_device.c
+w5300/f28377d_w5300_hal.h
+w5300/f28377d_w5300_socket.h
+w5300/f28377d_w5300_hal.c
+w5300/f28377d_w5300_socket.c
 ~~~
 
 只有存在 W5300/TCP 实例时才生成 TCP channel：
 
 ~~~text
-w5300/c2837x_w5300_channel.h
-w5300/c2837x_w5300_channel.c
+w5300/f28377d_w5300_channel.h
+w5300/f28377d_w5300_channel.c
 ~~~
 
 只有存在 W5300/UDP 实例时才生成 UDP channel：
 
 ~~~text
-w5300/c2837x_w5300_udp_channel.h
-w5300/c2837x_w5300_udp_channel.c
+w5300/f28377d_w5300_udp_channel.h
+w5300/f28377d_w5300_udp_channel.c
 ~~~
 
 ### SCI 条件文件
@@ -75,8 +77,8 @@ w5300/c2837x_w5300_udp_channel.c
 只要工程中存在 SCI 实例，还会生成：
 
 ~~~text
-sci/c2837x_block_sci.h
-sci/c2837x_block_sci.c
+sci/f28377d_sci.h
+sci/f28377d_sci.c
 ~~~
 
 因此 SCI-only 工程不应从旧 W5300 工程手工带入 W5300 源文件；TCP-only、
@@ -136,41 +138,41 @@ V5 使用 DSP Core API 3。CCS 工程的 EABI/COFFABI 设置须与该 Target 一
 平台初始化只调用一次，且必须在任何实例运行前完成。典型结构为：
 
 ~~~c
-#include "c2837x_block.h"
-#include "c2837x_block_project.h"
+#include "pil.h"
+#include "pil_project.h"
 
 int16 main(void)
 {
     /* 按目标板工程完成时钟、PIE、看门狗和 TI 外设基础初始化。 */
 
-    if (C2837xBlock_PlatformInit() < 0) {
+    if (Pil_PlatformInit() < 0) {
         /* 记录平台错误；不要继续运行实例。 */
         for (;;) {
         }
     }
 
-    C2837xBlock_Init(&g_instance_a);
-    C2837xBlock_Init(&g_instance_b);
+    Pil_Init(&g_instance_a);
+    Pil_Init(&g_instance_b);
 
     for (;;) {
-        C2837xBlock_Run(&g_instance_a);
-        C2837xBlock_Run(&g_instance_b);
+        Pil_Run(&g_instance_a);
+        Pil_Run(&g_instance_b);
     }
 }
 ~~~
 
 g_instance_a、g_instance_b 只是说明调用顺序的占位名；真实实例对象和
-实例数量由生成的 c2837x_block_project.h/.c 决定。单实例工程只调用一次
+实例数量由生成的 pil_project.h/.c 决定。单实例工程只调用一次
 Init 和 Run；双实例工程按生成文件中声明的对象逐个调用。
 
 运行期间可通过：
 
 ~~~c
-C2837xBlock_Error error =
-    C2837xBlock_GetLastError(&g_instance_a);
+Pil_Error error =
+    Pil_GetLastError(&g_instance_a);
 ~~~
 
-读取实例的最后错误。C2837xBlock 是不透明类型，应用代码不应直接改写其
+读取实例的最后错误。Pil 是不透明类型，应用代码不应直接改写其
 内部状态、协议缓冲区或 SCI 运行时结构。
 
 ## 4. PlatformInit 的实际行为
@@ -239,17 +241,17 @@ W5300 的网络配置属于板卡上的 W5300 外设。TCP 和 UDP 共用该外�
 混合示例的原则是：
 
 ~~~text
-C2837xBlock_PlatformInit()      once
-C2837xBlock_Init(instance_A)    once
-C2837xBlock_Init(instance_B)    once
+Pil_PlatformInit()      once
+Pil_Init(instance_A)    once
+Pil_Init(instance_B)    once
 loop:
-    C2837xBlock_Run(instance_A)
-    C2837xBlock_Run(instance_B)
+    Pil_Run(instance_A)
+    Pil_Run(instance_B)
 ~~~
 
 现有 [双实例 main](../examples/f28377d/dual_instance/main.c) 是仓库中的双
 W5300/TCP 示例，可用于理解 main 的调用顺序。W5300/UDP 或混合工程应以本次
-Generate 的 c2837x_block_project.h/.c 和实例符号为准，不要照抄旧实例名
+Generate 的 pil_project.h/.c 和实例符号为准，不要照抄旧实例名
 或旧传输初始化代码。
 
 ## 8. 错误和停止行为

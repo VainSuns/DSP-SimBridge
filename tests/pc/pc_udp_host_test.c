@@ -170,8 +170,8 @@ static int error_has_lengths(const AxisAlphaPcError *error,
 {
     return error != NULL && error->stage != NULL && stage != NULL &&
         strcmp(error->stage, stage) == 0 &&
-        (error->available & C2837X_PC_ERROR_HAS_EXPECTED_LENGTH) != 0u &&
-        (error->available & C2837X_PC_ERROR_HAS_ACTUAL_LENGTH) != 0u &&
+        (error->available & PIL_PC_ERROR_HAS_EXPECTED_LENGTH) != 0u &&
+        (error->available & PIL_PC_ERROR_HAS_ACTUAL_LENGTH) != 0u &&
         error->expected_length == expected && error->actual_length == actual;
 }
 
@@ -205,7 +205,7 @@ static int test_zero_payload_with_extra_bytes(AxisAlphaPcUdpSocket *client,
             "zero-payload-extra datagram send")) return 0;
     if (!check(axis_alpha_pc_udp_recv_exact(client, header, sizeof(header),
             1000u, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_PAYLOAD_LENGTH &&
+            error->kind == PIL_PC_ERROR_PAYLOAD_LENGTH &&
             error_has_lengths(error, "recv_payload", 0u, 1u),
             "extra bytes on zero-payload datagram map to payload_length")) {
         return 0;
@@ -285,7 +285,7 @@ static int test_short_header(AxisAlphaPcUdpSocket *client,
             sizeof(datagram)) == 0, "short-header datagram send")) return 0;
     if (!check(axis_alpha_pc_udp_recv_exact(client, header, sizeof(header),
             1000u, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_TRUNCATED &&
+            error->kind == PIL_PC_ERROR_TRUNCATED &&
             error_has_lengths(error, "recv_header", 4u, 3u),
             "short header maps to truncated recv_header")) return 0;
     return check(!client->datagram_staged &&
@@ -308,7 +308,7 @@ static int test_short_declared_payload(AxisAlphaPcUdpSocket *client,
             1000u, error) == 0, "short-payload header delivery")) return 0;
     if (!check(axis_alpha_pc_udp_recv_exact(client, payload, sizeof(payload),
             1000u, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_TRUNCATED &&
+            error->kind == PIL_PC_ERROR_TRUNCATED &&
             error_has_lengths(error, "recv_payload", 4u, 2u),
             "short physical payload maps to truncated recv_payload")) return 0;
     return check(!client->datagram_staged &&
@@ -331,7 +331,7 @@ static int test_long_declared_payload(AxisAlphaPcUdpSocket *client,
             1000u, error) == 0, "long-payload header delivery")) return 0;
     if (!check(axis_alpha_pc_udp_recv_exact(client, payload, sizeof(payload),
             1000u, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_PAYLOAD_LENGTH &&
+            error->kind == PIL_PC_ERROR_PAYLOAD_LENGTH &&
             error_has_lengths(error, "recv_payload", 2u, 4u),
             "long physical payload maps to payload_length recv_payload")) {
         return 0;
@@ -360,7 +360,7 @@ static int test_oversize_datagram(AxisAlphaPcUdpSocket *client,
             sizeof(datagram)) == 0, "oversize datagram send")) return 0;
     if (!check(axis_alpha_pc_udp_recv_exact(client, header, sizeof(header),
             1000u, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_PAYLOAD_LENGTH &&
+            error->kind == PIL_PC_ERROR_PAYLOAD_LENGTH &&
             error_has_lengths(error, "recv_header",
                 AXIS_ALPHA_PC_UDP_MAX_DATAGRAM_SIZE,
                 AXIS_ALPHA_PC_UDP_STAGING_CAPACITY),
@@ -389,7 +389,7 @@ static int test_no_cross_datagram(AxisAlphaPcUdpSocket *client,
             1000u, error) == 0, "no-cross first header delivery")) return 0;
     if (!check(axis_alpha_pc_udp_recv_exact(client, payload, sizeof(payload),
             1000u, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_TRUNCATED &&
+            error->kind == PIL_PC_ERROR_TRUNCATED &&
             error_has_lengths(error, "recv_payload", 4u, 2u),
             "short first datagram is not completed from next datagram")) {
         return 0;
@@ -422,7 +422,7 @@ static int test_absolute_deadline_continuity(AxisAlphaPcUdpSocket *client,
     deadline.expires_at_ms = 0u;
     if (!check(axis_alpha_pc_udp_recv_exact_until(client, payload, sizeof(payload),
             &deadline, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_TIMEOUT &&
+            error->kind == PIL_PC_ERROR_TIMEOUT &&
             strcmp(error->stage, "recv_payload") == 0,
             "payload honors the same expired absolute deadline")) return 0;
     return check(!client->datagram_staged &&
@@ -437,7 +437,7 @@ static int test_readable_timeout(AxisAlphaPcUdpSocket *client,
     if (!check(connect_receiver(client, peer, peer_port, error) == 0,
             "readable-timeout receiver setup")) return 0;
     if (!check(axis_alpha_pc_udp_recv_exact(client, header, sizeof(header),
-            20u, error) == -1 && error->kind == C2837X_PC_ERROR_TIMEOUT &&
+            20u, error) == -1 && error->kind == PIL_PC_ERROR_TIMEOUT &&
             strcmp(error->stage, "recv_header") == 0,
             "readable wait timeout maps to recv_header TIMEOUT")) return 0;
     return check(!client->datagram_staged &&
@@ -454,7 +454,7 @@ static int test_receive_socket_failure(AxisAlphaPcUdpSocket *client,
     client->native_handle = (uintptr_t)TEST_INVALID_SOCKET;
     if (!check(axis_alpha_pc_udp_recv_exact(client, header, sizeof(header),
             1000u, error) == -1 &&
-            error->kind == C2837X_PC_ERROR_SOCKET,
+            error->kind == PIL_PC_ERROR_SOCKET,
             "explicit receive socket failure maps to SOCKET")) return 0;
     return check(!client->datagram_staged &&
             !axis_alpha_pc_udp_is_valid(client),
@@ -499,7 +499,7 @@ int main(void)
     client.native_handle = (uintptr_t)TEST_INVALID_SOCKET;
     if (!check(axis_alpha_pc_udp_send_datagram(&client, frame, sizeof(frame),
             1000u, &error) == -1 &&
-            error.kind == C2837X_PC_ERROR_SOCKET,
+            error.kind == PIL_PC_ERROR_SOCKET,
             "explicit socket failure maps to SOCKET")) goto cleanup;
     if (!check(!axis_alpha_pc_udp_is_valid(&client),
             "socket failure closes and invalidates socket")) goto cleanup;
@@ -510,7 +510,7 @@ int main(void)
             &error) == 0, "expired deadline setup")) goto cleanup;
     if (!check(axis_alpha_pc_udp_send_datagram_until(&client, frame,
             sizeof(frame), &deadline, &error) == -1 &&
-            error.kind == C2837X_PC_ERROR_TIMEOUT,
+            error.kind == PIL_PC_ERROR_TIMEOUT,
             "expired deadline maps to TIMEOUT")) goto cleanup;
     if (!check(!has_datagram(peer),
             "expired deadline does not send a datagram")) goto cleanup;

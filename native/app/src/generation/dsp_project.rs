@@ -13,7 +13,7 @@ pub(super) fn render(
 ) -> Result<(), String> {
     let c6655 = target.kind == TargetKind::C6655;
     let mut header = format!(
-        "#ifndef C2837X_BLOCK_PROJECT_H\n#define C2837X_BLOCK_PROJECT_H\n#define C2837X_BLOCK_PLATFORM_HAS_W5300 {}u\n#define C2837X_BLOCK_PLATFORM_HAS_SCI {}u\n#define C2837X_BLOCK_PLATFORM_CONFIG_EXTERN\n#define C2837X_BLOCK_EXPECTED_CORE_API_VERSION 3u\n#include \"c2837x_block.h\"\n",
+        "#ifndef PIL_PROJECT_H\n#define PIL_PROJECT_H\n#define PIL_PLATFORM_HAS_W5300 {}u\n#define PIL_PLATFORM_HAS_SCI {}u\n#define PIL_PLATFORM_CONFIG_EXTERN\n#define PIL_EXPECTED_CORE_API_VERSION 3u\n#include \"pil.h\"\n",
         u8::from(w5300),
         u8::from(sci)
     );
@@ -23,7 +23,7 @@ pub(super) fn render(
         } else {
             "defined(__TI_EABI__)"
         };
-        writeln!(header,"#define C2837X_BLOCK_PACKAGE_{} 1\n#if defined(__TI_COMPILER_VERSION__) && ({mismatch})\n#error \"Selected target ABI differs from the compiler ABI\"\n#endif",target.package).unwrap();
+        writeln!(header,"#define PIL_PACKAGE_{} 1\n#if defined(__TI_COMPILER_VERSION__) && ({mismatch})\n#error \"Selected target ABI differs from the compiler ABI\"\n#endif",target.package).unwrap();
         add(
             result,
             root,
@@ -48,10 +48,10 @@ pub(super) fn render(
         );
     }
     let mut source = String::from(
-        "#define C2837X_BLOCK_EXPECTED_CORE_API_VERSION 3u\n#include \"c2837x_block_internal.h\"\n#include \"c2837x_block_platform.h\"\n",
+        "#define PIL_EXPECTED_CORE_API_VERSION 3u\n#include \"pil_internal.h\"\n#include \"pil_platform.h\"\n",
     );
     if w5300 {
-        source.push_str("#include \"c2837x_w5300_device.h\"\n");
+        source.push_str("#include \"f28377d_w5300_device.h\"\n");
         let network = target
             .peripherals
             .iter()
@@ -69,7 +69,7 @@ pub(super) fn render(
             .map(|value| format!("0x{value:02X}u"))
             .collect::<Vec<_>>()
             .join(", ");
-        writeln!(source,"const C2837xW5300ProjectConfig c2837x_w5300_project_config = {{ {{ {mac} }}, (Uint32)0x{:08X}UL, (Uint32)0x{:08X}UL, (Uint32)0x{:08X}UL }};",ipv4(&network.ip)?,ipv4(&network.gateway)?,ipv4(&network.subnet)?).unwrap();
+        writeln!(source,"const F28377dW5300ProjectConfig f28377d_w5300_project_config = {{ {{ {mac} }}, (Uint32)0x{:08X}UL, (Uint32)0x{:08X}UL, (Uint32)0x{:08X}UL }};",ipv4(&network.ip)?,ipv4(&network.gateway)?,ipv4(&network.subnet)?).unwrap();
     }
     if !c6655 {
         let mut fields = Vec::new();
@@ -83,15 +83,15 @@ pub(super) fn render(
                 .filter_map(|p| p.sci.as_ref())
                 .map(descriptor)
                 .collect::<Vec<_>>();
-            writeln!(source,"const C2837xBlock_SciDescriptor c2837x_block_project_sci_descriptors[] = {{\n{}\n}};",descriptors.join(",\n")).unwrap();
+            writeln!(source,"const F28377dSciDescriptor pil_project_sci_descriptors[] = {{\n{}\n}};",descriptors.join(",\n")).unwrap();
             fields.push(format!(
-                "{{ c2837x_block_project_sci_descriptors, {}u }}",
+                "{{ pil_project_sci_descriptors, {}u }}",
                 descriptors.len()
             ));
         }
         writeln!(
             source,
-            "const C2837xBlock_PlatformConfig c2837x_block_platform_config = {{ {} }};",
+            "const F28377dPlatformConfig f28377d_platform_config = {{ {} }};",
             fields.join(", ")
         )
         .unwrap();
@@ -101,14 +101,14 @@ pub(super) fn render(
             .algorithm(i.algorithm_id)
             .ok_or("算法不存在。")?
             .generated_name;
-        writeln!(header, "extern C2837xBlock g_{n};").unwrap();
-        writeln!(source,"extern const C2837xBlock_Config c2837x_block_{n}_config;\nC2837xBlock g_{n} = C2837X_BLOCK_INSTANCE_INITIALIZER(&c2837x_block_{n}_config);").unwrap();
+        writeln!(header, "extern Pil g_{n};").unwrap();
+        writeln!(source,"extern const Pil_Config pil_{n}_config;\nPil g_{n} = PIL_INSTANCE_INITIALIZER(&pil_{n}_config);").unwrap();
     }
     header.push_str("#endif\n");
     add(
         result,
         root,
-        "project/c2837x_block_project.h",
+        "project/pil_project.h",
         Category::Generated,
         "project",
         None,
@@ -117,7 +117,7 @@ pub(super) fn render(
     add(
         result,
         root,
-        "project/c2837x_block_project.c",
+        "project/pil_project.c",
         Category::Generated,
         "project",
         None,

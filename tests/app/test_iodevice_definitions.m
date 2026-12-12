@@ -99,9 +99,9 @@ classdef test_iodevice_definitions < matlab.unittest.TestCase
             configSupport = definition.render_instance_config_support(project, 1);
             ioSupport = definition.render_instance_io_support(project, 1);
 
-            testCase.verifyEqual(projectSupport.includes, {'c2837x_w5300_device.h'});
+            testCase.verifyEqual(projectSupport.includes, {'f28377d_w5300_device.h'});
             testCase.verifyNotEmpty(strfind(projectSupport.source, ...
-                'c2837x_w5300_project_config'));
+                'f28377d_w5300_project_config'));
             testCase.verifyNotEmpty(strfind(configSupport.header_definitions, ...
                 '#define AXIS_UDP_W5300_SOCKET_NUMBER  1u'));
             testCase.verifyNotEmpty(strfind(configSupport.header_definitions, ...
@@ -109,11 +109,11 @@ classdef test_iodevice_definitions < matlab.unittest.TestCase
             testCase.verifyNotEmpty(strfind(configSupport.header_checks, ...
                 'udp_port_out_of_range'));
             testCase.verifyEqual(configSupport.source_includes, ...
-                {'c2837x_w5300_udp_channel.h'});
+                {'f28377d_w5300_udp_channel.h'});
             testCase.verifyEqual(configSupport.iodevice_ops_expression, ...
-                '&c2837x_w5300_udp_iodevice_ops');
+                '&f28377d_w5300_udp_iodevice_ops');
             testCase.verifyNotEmpty(strfind(ioSupport.source_definitions, ...
-                'C2837X_W5300_UDP_CHANNEL_INITIALIZER'));
+                'F28377D_W5300_UDP_CHANNEL_INITIALIZER'));
         end
 
         function testUnknownAndUnsafeNamesAreNotExecuted(testCase)
@@ -189,7 +189,7 @@ classdef test_iodevice_definitions < matlab.unittest.TestCase
 
             support = definition.render_project_support(project);
 
-            testCase.verifyEqual(support.includes, {'c2837x_w5300_device.h'});
+            testCase.verifyEqual(support.includes, {'f28377d_w5300_device.h'});
             testCase.verifyNotEmpty(strfind(support.source, '0xC0A80164UL'));
             testCase.verifyNotEmpty(strfind(support.source, '0xFFFFFF00UL'));
         end
@@ -206,9 +206,9 @@ classdef test_iodevice_definitions < matlab.unittest.TestCase
 
             testCase.verifyEqual(repeated, support);
             testCase.verifyEqual(support.source_includes, ...
-                {'c2837x_block_platform.h', 'c2837x_w5300_channel.h'});
+                {'f28377d_platform.h', 'f28377d_w5300_channel.h'});
             testCase.verifyNotEmpty(strfind(support.source_definitions, ...
-                'C2837X_W5300_CHANNEL_INITIALIZER'));
+                'F28377D_W5300_CHANNEL_INITIALIZER'));
             testCase.verifyNotEmpty(strfind(support.source_definitions, ...
                 'AXIS_X_W5300_SOCKET_NUMBER'));
             testCase.verifyEqual(numel(strfind( ...

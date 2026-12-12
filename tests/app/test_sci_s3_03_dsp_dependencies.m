@@ -37,7 +37,7 @@ classdef test_sci_s3_03_dsp_dependencies < matlab.unittest.TestCase
                 'w5300', false, true);
             testCase.verifyEqual(numel(candidates), 25);
             testCase.verifyFalse(any(contains({candidates.target_path}, ...
-                'c2837x_block_sci')));
+                'f28377d_sci')));
         end
 
         function testSciOnlyUsesOnlySciTransport(testCase)
@@ -147,8 +147,8 @@ end
 end
 
 function paths = expected_paths(mode)
-paths = [expected_core_paths(mode), {'project/c2837x_block_project.h', ...
-    'project/c2837x_block_project.c'}];
+paths = [expected_core_paths(mode), {'project/pil_project.h', ...
+    'project/pil_project.c'}];
 instanceNames = {'network'};
 if strcmp(mode, 'sci')
     instanceNames = {'serial'};
@@ -165,19 +165,19 @@ end
 end
 
 function paths = expected_core_paths(mode)
-common = {'core/c2837x_block.h', 'core/c2837x_block_types.h', 'core/c2837x_block_protocol.h', ...
-    'core/c2837x_block_iodevice.h'};
-w5300Headers = {'w5300/c2837x_w5300_device.h', 'w5300/c2837x_w5300_regs.h', ...
-    'w5300/c2837x_w5300_hal.h', 'w5300/c2837x_w5300_socket.h', ...
-    'w5300/c2837x_w5300_channel.h'};
-sciHeaders = {'sci/c2837x_block_sci.h'};
-commonSources = {'core/c2837x_block.c', 'core/c2837x_block_protocol.c', ...
-    'core/c2837x_block_internal.h', 'core/c2837x_block_config_internal.h', ...
-    'platform/c2837x_block_platform.h', 'platform/c2837x_block_platform.c', ...
-    'platform/c2837x_block_timer2.c'};
-w5300Sources = {'w5300/c2837x_w5300_device.c', 'w5300/c2837x_w5300_hal.c', ...
-    'w5300/c2837x_w5300_socket.c', 'w5300/c2837x_w5300_channel.c'};
-sciSources = {'sci/c2837x_block_sci.c'};
+common = {'core/pil.h', 'core/pil_types.h', 'core/pil_protocol.h', ...
+    'core/pil_iodevice.h'};
+w5300Headers = {'w5300/f28377d_w5300_device.h', 'w5300/f28377d_w5300_regs.h', ...
+    'w5300/f28377d_w5300_hal.h', 'w5300/f28377d_w5300_socket.h', ...
+    'w5300/f28377d_w5300_channel.h'};
+sciHeaders = {'sci/f28377d_sci.h'};
+commonSources = {'core/pil.c', 'core/pil_protocol.c', ...
+    'core/pil_internal.h', 'core/pil_config_internal.h', ...
+    'platform/f28377d_platform.h', 'platform/f28377d_platform.c', ...
+    'platform/f28377d_timer2.c'};
+w5300Sources = {'w5300/f28377d_w5300_device.c', 'w5300/f28377d_w5300_hal.c', ...
+    'w5300/f28377d_w5300_socket.c', 'w5300/f28377d_w5300_channel.c'};
+sciSources = {'sci/f28377d_sci.c'};
 
 switch mode
     case 'w5300'
@@ -229,17 +229,17 @@ testCase.verifyEqual(any(contains(identities, ...
     'iodevice-definition:w5300_tcp')), expectW5300);
 if expectSci
     testCase.verifyTrue(any(contains(coreIdentities, ...
-        'c2837x_block_sci')));
+        'f28377d_sci')));
 else
     testCase.verifyFalse(any(contains(coreIdentities, ...
-        'c2837x_block_sci')));
+        'f28377d_sci')));
 end
 if expectW5300
     testCase.verifyTrue(any(contains(coreIdentities, ...
-        'c2837x_w5300')));
+        'f28377d_w5300')));
 else
     testCase.verifyFalse(any(contains(coreIdentities, ...
-        'c2837x_w5300')));
+        'f28377d_w5300')));
 end
 testCase.verifyEqual(numel(unique(identities)), numel(identities));
 end
@@ -253,9 +253,9 @@ end
 function verify_sci_binding(testCase, candidates)
 config = candidate_text(candidates, 'serial_config.c');
 io = candidate_text(candidates, 'serial_io.c');
-testCase.verifyTrue(contains(config, 'c2837x_block_sci_iodevice_ops'));
+testCase.verifyTrue(contains(config, 'f28377d_sci_iodevice_ops'));
 testCase.verifyTrue(contains(config, 'c2837x_block_serial_sci_descriptor'));
-testCase.verifyTrue(contains(io, 'C2837X_BLOCK_SCI_CHANNEL_INITIALIZER'));
+testCase.verifyTrue(contains(io, 'F28377D_SCI_CHANNEL_INITIALIZER'));
 end
 
 function text = candidate_text(candidates, suffix)
@@ -285,25 +285,25 @@ testCase.verifyEqual(audit.total, ...
 
 hasW5300 = any(strcmp(mode, {'w5300', 'mixed'}));
 hasSci = any(strcmp(mode, {'sci', 'mixed'}));
-testCase.verifyEqual(any(contains(candidatePaths, 'c2837x_w5300_')), ...
+testCase.verifyEqual(any(contains(candidatePaths, 'f28377d_w5300_')), ...
     hasW5300);
-testCase.verifyEqual(any(contains(candidatePaths, 'c2837x_block_sci')), ...
+testCase.verifyEqual(any(contains(candidatePaths, 'f28377d_sci')), ...
     hasSci);
-testCase.verifyEqual(isfile(fullfile(root, 'w5300', 'c2837x_w5300_hal.h')), hasW5300);
-testCase.verifyEqual(isfile(fullfile(root, 'sci', 'c2837x_block_sci.h')), hasSci);
-testCase.verifyEqual(isfile(fullfile(root, 'w5300', 'c2837x_w5300_hal.c')), hasW5300);
-testCase.verifyEqual(isfile(fullfile(root, 'sci', 'c2837x_block_sci.c')), hasSci);
+testCase.verifyEqual(isfile(fullfile(root, 'w5300', 'f28377d_w5300_hal.h')), hasW5300);
+testCase.verifyEqual(isfile(fullfile(root, 'sci', 'f28377d_sci.h')), hasSci);
+testCase.verifyEqual(isfile(fullfile(root, 'w5300', 'f28377d_w5300_hal.c')), hasW5300);
+testCase.verifyEqual(isfile(fullfile(root, 'sci', 'f28377d_sci.c')), hasSci);
 
-projectHeader = fileread(fullfile(root, 'project', 'c2837x_block_project.h'));
-coreHeader = fileread(fullfile(root, 'core', 'c2837x_block.h'));
+projectHeader = fileread(fullfile(root, 'project', 'pil_project.h'));
+coreHeader = fileread(fullfile(root, 'core', 'pil.h'));
 testCase.verifyTrue(contains(projectHeader, sprintf( ...
-    '#define C2837X_BLOCK_PLATFORM_HAS_W5300  %uu', double(hasW5300))));
+    '#define PIL_PLATFORM_HAS_W5300  %uu', double(hasW5300))));
 testCase.verifyTrue(contains(projectHeader, sprintf( ...
-    '#define C2837X_BLOCK_PLATFORM_HAS_SCI    %uu', double(hasSci))));
+    '#define PIL_PLATFORM_HAS_SCI    %uu', double(hasSci))));
 testCase.verifyTrue(contains(projectHeader, ...
-    '#define C2837X_BLOCK_EXPECTED_CORE_API_VERSION  3u'));
+    '#define PIL_EXPECTED_CORE_API_VERSION  3u'));
 testCase.verifyTrue(contains(coreHeader, ...
-    '#define C2837X_BLOCK_CORE_API_VERSION  3u'));
+    '#define PIL_CORE_API_VERSION  3u'));
 
 fprintf('S3_03_SOURCE_CLOSURE mode=%s sources=%u includes=%u\n', ...
     mode, numel(sourcePaths), audit.total);
@@ -366,17 +366,17 @@ audit = struct('total', total, 'inc_resolved', incResolved, ...
 end
 
 function facts = transport_facts(root)
-header = fileread(fullfile(root, 'project', 'c2837x_block_project.h'));
+header = fileread(fullfile(root, 'project', 'pil_project.h'));
 facts = struct( ...
     'has_w5300', ~isempty(regexp(header, ...
-    '#define\s+C2837X_BLOCK_PLATFORM_HAS_W5300\s+1u', 'once')), ...
+    '#define\s+PIL_PLATFORM_HAS_W5300\s+1u', 'once')), ...
     'has_sci', ~isempty(regexp(header, ...
-    '#define\s+C2837X_BLOCK_PLATFORM_HAS_SCI\s+1u', 'once')));
+    '#define\s+PIL_PLATFORM_HAS_SCI\s+1u', 'once')));
 end
 
 function tf = inactive_transport_include(name, facts)
-tf = (~facts.has_sci && strcmp(name, 'c2837x_block_sci.h')) || ...
-    (~facts.has_w5300 && startsWith(name, 'c2837x_w5300_'));
+tf = (~facts.has_sci && strcmp(name, 'f28377d_sci.h')) || ...
+    (~facts.has_w5300 && startsWith(name, 'f28377d_w5300_'));
 end
 
 function tf = paths_equal(first, second)

@@ -251,7 +251,7 @@ function verify_transport_shape(testCase, mode, candidates, dependencies)
 candidatePaths = cellfun(@lower, {candidates.target_path}, ...
     'UniformOutput', false);
 dependencyText = lower(strjoin({dependencies.identity}, '|'));
-hasSci = any(contains(candidatePaths, 'c2837x_block_sci')) || ...
+hasSci = any(contains(candidatePaths, 'f28377d_sci')) || ...
     contains(dependencyText, 'sci');
 hasW5300 = any(contains(candidatePaths, 'w5300')) || ...
     contains(dependencyText, 'w5300');
@@ -267,9 +267,9 @@ switch mode
         ioText = candidate_text(testCase, candidates, 'serial_io.c');
         testCase.verifyTrue(contains(configText, ...
             'c2837x_block_serial_sci_descriptor'));
-        testCase.verifyTrue(contains(configText, 'C2837X_BLOCK_SCI_MODULE_B'));
+        testCase.verifyTrue(contains(configText, 'F28377D_SCI_MODULE_B'));
         testCase.verifyTrue(contains(ioText, ...
-            'C2837X_BLOCK_SCI_CHANNEL_INITIALIZER'));
+            'F28377D_SCI_CHANNEL_INITIALIZER'));
     case 'mixed'
         testCase.verifyTrue(hasW5300);
         testCase.verifyTrue(hasSci);

@@ -1,7 +1,7 @@
 static void mdlTerminate(SimStruct *S)
 {
     @TYPED@SfunContext *context;
-    c2837x_pc_error_t cleanup_error;
+    pil_pc_error_t cleanup_error;
     if (ssGetPWork(S) == NULL) return;
     context = (@TYPED@SfunContext *)ssGetPWorkValue(S, 0);
     if (context == NULL) {
@@ -9,8 +9,8 @@ static void mdlTerminate(SimStruct *S)
         return;
     }
     if (context->session_started != 0 &&
-            c2837x_pc_serial_is_valid(&context->serial)) {
-        c2837x_pc_error_reset(&cleanup_error, "@NAME@", "terminate");
+            pil_pc_serial_is_valid(&context->serial)) {
+        pil_pc_error_reset(&cleanup_error, "@NAME@", "terminate");
         (void)@NAME@_protocol_send_sim_stop(&context->serial,
             TERMINATE_TIMEOUT_MS, &cleanup_error);
     }

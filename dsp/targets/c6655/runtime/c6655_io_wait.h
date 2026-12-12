@@ -1,6 +1,6 @@
 #ifndef C6655_IO_WAIT_H
 #define C6655_IO_WAIT_H
-#include "c2837x_block_types.h"
+#include "pil_types.h"
 #define C6655_WAIT_FOREVER 0xffffffffu
 #define C6655_WAIT_NONE 0u
 #define C6655_WAIT_RECEIVE 1u

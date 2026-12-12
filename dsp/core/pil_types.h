@@ -1,6 +1,6 @@
-#ifndef C2837X_BLOCK_TYPES_H
-#define C2837X_BLOCK_TYPES_H
-#if defined(C2837X_BLOCK_TARGET_C6655)
+#ifndef PIL_TYPES_H
+#define PIL_TYPES_H
+#if defined(PIL_TARGET_C6655)
 #include <stdint.h>
 typedef uint16_t Uint16;
 typedef uint32_t Uint32;

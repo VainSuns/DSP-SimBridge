@@ -109,10 +109,10 @@ fn pc_runtime_sources_retain_the_mature_implementations() {
         }
     }
     let (_directory, host) = generated(2);
-    let old = std::fs::read_to_string(root().join("simulink/c2837x_block_pc_serial.c")).unwrap();
+    let old = std::fs::read_to_string(root().join("simulink/pil_pc_serial.c")).unwrap();
     assert_eq!(
         std::fs::read_to_string(host.join("pc_case_pc_serial.c")).unwrap(),
-        normalized(&old.replace("\"c2837x_block_pc_serial.h\"", "\"pc_case_pc_serial.h\""))
+        normalized(&old.replace("\"pil_pc_serial.h\"", "\"pc_case_pc_serial.h\""))
     );
 }
 
@@ -150,7 +150,7 @@ fn pc_generated_sci_preserves_mature_transport_and_actual_baud_errors() {
     let (directory, host) = generated(2);
     let mut command = compiler(&host);
     command
-        .arg("-DC2837X_PC_SERIAL_TEST_SEAM")
+        .arg("-DPIL_PC_SERIAL_TEST_SEAM")
         .arg(format!("-I{}", root().join("simulink").display()))
         .arg(format!("-I{}", root().join("tests/pc").display()))
         .arg(host.join("pc_case_pc_serial.c"))

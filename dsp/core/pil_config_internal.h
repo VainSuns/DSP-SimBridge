@@ -1,7 +1,7 @@
-#ifndef C2837X_BLOCK_CONFIG_INTERNAL_H
-#define C2837X_BLOCK_CONFIG_INTERNAL_H
+#ifndef PIL_CONFIG_INTERNAL_H
+#define PIL_CONFIG_INTERNAL_H
 
-#include "c2837x_block_iodevice.h"
+#include "pil_iodevice.h"
 
 typedef struct
 {
@@ -20,11 +20,11 @@ typedef struct
     void (*encode_output)(const void *output_object,
                           Uint16 *user_data_words);
     void (*on_stop)(void *context);
-} C2837xBlock_AlgorithmAdapter;
+} Pil_AlgorithmAdapter;
 
 typedef struct
 {
-    const C2837xBlock_IoDeviceOps *iodevice_ops;
+    const Pil_IoDeviceOps *iodevice_ops;
     void *iodevice_channel;
 
     /* Frame capacities and payload lengths are wire octets. */
@@ -35,7 +35,7 @@ typedef struct
 
     void *input_object;
     void *output_object;
-    const C2837xBlock_AlgorithmAdapter *algorithm;
+    const Pil_AlgorithmAdapter *algorithm;
     void *algorithm_context;
 
     Uint16 protocol_version;
@@ -49,6 +49,6 @@ typedef struct
     /* User communication timeouts, converted to microseconds. */
     Uint32 interaction_timeout_us;
     Uint32 transfer_timeout_us;
-} C2837xBlock_Config;
+} Pil_Config;
 
-#endif /* C2837X_BLOCK_CONFIG_INTERNAL_H */
+#endif /* PIL_CONFIG_INTERNAL_H */

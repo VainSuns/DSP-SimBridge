@@ -31,7 +31,7 @@ pub(super) fn render(
             };
             let convert = !matches!(field.data_type, VariableType::Uint16 | VariableType::Uint32);
             let direction = if input { "decode" } else { "encode" };
-            let helper = format!("c2837x_block_{direction}_{suffix}");
+            let helper = format!("pil_{direction}_{suffix}");
             if convert && seen.insert(helper.clone()) {
                 let (ret, arg, from, to) = if input {
                     (ctype, bits_type.as_str(), "bits", "value")
@@ -113,7 +113,7 @@ pub(super) fn render(
         &[
             (
                 "INCLUDES",
-                format!("#include \"c2837x_block_platform.h\"\n{include}"),
+                format!("#include \"pil_platform.h\"\n{include}"),
             ),
             ("ASSERTIONS", assertions),
             ("HELPERS", helpers),

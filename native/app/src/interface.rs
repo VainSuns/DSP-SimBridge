@@ -84,31 +84,13 @@ pub fn validate_name(name: &str) -> Result<(), String> {
         "_complex",
         "_imaginary",
     ];
-    const RESERVED: &[&str] = &[
-        "c2837x_block_input",
-        "c2837x_block_output",
-        "c2837xblock_inputdata",
-        "c2837xblock_outputdata",
-        "c2837xblock_onsimstart",
-        "c2837xblock_onstep",
-        "c2837xblock_onsimstop",
-        "c2837x_block_unpack_input_payload",
-        "c2837x_block_pack_output_payload",
-        "step_index",
-        "payload_words",
-        "offset",
-        "c2837xblock",
-        "c2837xblock_error",
-        "c2837xblock_platformresult",
-        "c2837xblock_platforminit",
-        "c2837xblock_init",
-        "c2837xblock_run",
-        "c2837xblock_getlasterror",
-    ];
+    const RESERVED: &[&str] = &["step_index", "payload_words", "offset", "pil"];
     let lower = name.to_ascii_lowercase();
     if KEYWORDS.contains(&lower.as_str())
         || RESERVED.contains(&lower.as_str())
-        || lower.starts_with("c2837x_")
+        || lower.starts_with("pil_")
+        || lower.starts_with("f28377d_")
+        || lower.starts_with("c6655_")
     {
         return Err("名称与 C 关键字、接口符号或保留前缀冲突。".into());
     }
@@ -363,7 +345,9 @@ mod tests {
         value.outputs[0].name = "output_value".into();
         value.inputs[0].dimension = u32::MAX;
         assert!(report(&value).is_err());
-        for name in ["_private", "Step_Index", "C2837X_channel", "INT", "中文"] {
+        for name in [
+            "_private", "Step_Index", "PIL_channel", "Pil", "F28377D_sci", "C6655_pil", "INT", "中文",
+        ] {
             assert!(validate_name(name).is_err());
         }
     }

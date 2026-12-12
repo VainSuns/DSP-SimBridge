@@ -77,10 +77,10 @@ int main(void)
 #endif
     prepare(&client,&error,dsp_error,sizeof(dsp_error));
     assert(pc_case_protocol_wait_response(&client,100,&error)==-1);
-    assert(error.kind==C2837X_PC_ERROR_DSP_RESPONSE&&error.dsp_error==4&&close_calls==1);
+    assert(error.kind==PIL_PC_ERROR_DSP_RESPONSE&&error.dsp_error==4&&close_calls==1);
     prepare(&client,&error,wrong_type,sizeof(wrong_type));
     assert(pc_case_protocol_wait_response(&client,100,&error)==-1);
-    assert(error.kind==C2837X_PC_ERROR_MESSAGE_TYPE&&error.expected_type==5&&error.actual_type==3&&close_calls==1);
+    assert(error.kind==PIL_PC_ERROR_MESSAGE_TYPE&&error.expected_type==5&&error.actual_type==3&&close_calls==1);
     prepare(&client,&error,response,sizeof(response));memset(payload,0xa5,sizeof(payload));
 #ifdef PC_TEST_UDP
     receive_delay=10;
@@ -88,32 +88,32 @@ int main(void)
     wait_delay=6;
 #endif
     assert(pc_case_protocol_recv_frame(&client,&type,&length,payload,sizeof(payload),10,&error)==-1);
-    assert(error.kind==C2837X_PC_ERROR_TIMEOUT&&!strcmp(error.stage,"recv_payload")&&close_calls==1&&now==10);
+    assert(error.kind==PIL_PC_ERROR_TIMEOUT&&!strcmp(error.stage,"recv_payload")&&close_calls==1&&now==10);
     assert(payload[0]==0xa5);
     prepare(&client,&error,response,3);
     assert(pc_case_protocol_recv_frame(&client,&type,&length,payload,sizeof(payload),100,&error)==-1);
-    assert(error.kind==C2837X_PC_ERROR_TRUNCATED&&!strcmp(error.stage,"recv_header")&&error.actual_length==3&&close_calls==1);
+    assert(error.kind==PIL_PC_ERROR_TRUNCATED&&!strcmp(error.stage,"recv_header")&&error.actual_length==3&&close_calls==1);
 #ifdef PC_TEST_UDP
     prepare(&client,&error,0,0);send_limit=3;
     assert(pc_case_protocol_send_sim_start(&client,5,0x11223344,100,&error)==-1);
-    assert(send_calls==1&&error.kind==C2837X_PC_ERROR_SOCKET&&close_calls==1&&client.last_transfer_count==3);
+    assert(send_calls==1&&error.kind==PIL_PC_ERROR_SOCKET&&close_calls==1&&client.last_transfer_count==3);
     prepare(&client,&error,0,0);send_error_once=1;
     assert(pc_case_protocol_send_sim_stop(&client,100,&error)==-1);
-    assert(send_calls==1&&error.kind==C2837X_PC_ERROR_SOCKET&&error.os_error==WSAEWOULDBLOCK&&close_calls==1);
+    assert(send_calls==1&&error.kind==PIL_PC_ERROR_SOCKET&&error.os_error==WSAEWOULDBLOCK&&close_calls==1);
     prepare(&client,&error,response,5);memset(payload,0xa5,sizeof(payload));
     assert(pc_case_protocol_recv_frame(&client,&type,&length,payload,sizeof(payload),100,&error)==-1);
-    assert(recv_calls==1&&error.kind==C2837X_PC_ERROR_TRUNCATED&&error.expected_length==2&&error.actual_length==1&&payload[0]==0xa5);
+    assert(recv_calls==1&&error.kind==PIL_PC_ERROR_TRUNCATED&&error.expected_length==2&&error.actual_length==1&&payload[0]==0xa5);
     {const uint8_t extra[]={5,0,2,0,0,0,1,1};prepare(&client,&error,extra,sizeof(extra));}
     assert(pc_case_protocol_recv_frame(&client,&type,&length,payload,sizeof(payload),100,&error)==-1);
-    assert(recv_calls==1&&error.kind==C2837X_PC_ERROR_PAYLOAD_LENGTH&&error.actual_length==4);
+    assert(recv_calls==1&&error.kind==PIL_PC_ERROR_PAYLOAD_LENGTH&&error.actual_length==4);
     prepare(&client,&error,0,0);
     assert(pc_case_protocol_recv_frame(&client,&type,&length,payload,sizeof(payload),100,&error)==-1);
-    assert(recv_calls==1&&error.kind==C2837X_PC_ERROR_TRUNCATED&&close_calls==1);
+    assert(recv_calls==1&&error.kind==PIL_PC_ERROR_TRUNCATED&&close_calls==1);
     puts("Generated UDP: one datagram, no retransmission, atomic staging, frame diagnostics and shared deadline passed.");
 #else
     prepare(&client,&error,response,5);
     assert(pc_case_protocol_recv_frame(&client,&type,&length,payload,sizeof(payload),100,&error)==-1);
-    assert(error.kind==C2837X_PC_ERROR_TRUNCATED&&!strcmp(error.stage,"recv_payload")&&error.actual_length==1&&close_calls==1);
+    assert(error.kind==PIL_PC_ERROR_TRUNCATED&&!strcmp(error.stage,"recv_payload")&&error.actual_length==1&&close_calls==1);
     puts("Generated TCP: partial transfer, would-block retry, frame diagnostics and shared header/payload deadline passed.");
 #endif
     return 0;

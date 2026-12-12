@@ -11,6 +11,27 @@ static void reset(C6655NdkUdpChannel *c)
     c->peer_valid = c->faulted = c->datagram_size = c->consumed = c->retry_pending = 0;
     memset(&c->peer, 0, sizeof(c->peer));
 }
+/* POLLNVAL and EBADF mean the descriptor is no longer ours. Leave the
+ * fault visible until Core has terminated this session and called close. */
+void c6655_ndk_udp_invalidate(C6655NdkUdpChannel *c)
+{
+    c->socket = INVALID_SOCKET;
+    c->faulted = c->retry_pending = 1;
+}
+static int16 close_channel(void *ref)
+{
+    C6655NdkUdpChannel *c = (C6655NdkUdpChannel *)ref;
+    if (c->socket != INVALID_SOCKET && fdClose(c->socket) < 0) {
+        int error = fdError();
+        /* NDK 2.21 drops the open reference before calling SockClose.
+         * Never retry a close against a potentially recycled descriptor. */
+        reset(c);
+        c->retry_pending = 1;
+        return error == EBADF ? 1 : PIL_IODEVICE_ERROR;
+    }
+    reset(c);
+    return 1;
+}
 static int16 open_channel(void *ref)
 {
     C6655NdkUdpChannel *c = (C6655NdkUdpChannel *)ref;
@@ -24,9 +45,9 @@ static int16 open_channel(void *ref)
     address.sin_addr.s_addr = INADDR_ANY;
     if (setsockopt(c->socket, SOL_SOCKET, SO_BLOCKING, &blocking, sizeof(blocking)) < 0 ||
         bind(c->socket, (struct sockaddr *)&address, sizeof(address)) < 0) {
+        if (fdError() == EBADF) c6655_ndk_udp_invalidate(c);
+        else (void)close_channel(c);
         c->retry_pending = 1;
-        if (fdClose(c->socket) < 0) c->faulted = 1;
-        else c->socket = INVALID_SOCKET;
         return -1;
     }
     return 1;
@@ -36,9 +57,15 @@ static int stage(C6655NdkUdpChannel *c)
     struct sockaddr_in from;
     int size = sizeof(from), count;
     if (c->datagram_size) return 1;
+    /* NDK 2.21 checks the address family before filling the sender address. */
+    from.sin_family = AF_INET;
     count = recvfrom(c->socket, c->rx, sizeof(c->rx), MSG_DONTWAIT,
                     (struct sockaddr *)&from, &size);
-    if (count < 0) return fdError() == EWOULDBLOCK ? 0 : -1;
+    if (count < 0) {
+        int error = fdError();
+        if (error == EBADF) c6655_ndk_udp_invalidate(c);
+        return error == EWOULDBLOCK ? 0 : -1;
+    }
     /* Peer filtering precedes framing, matching the mature UDP channel. */
     if (c->peer_valid && (from.sin_addr.s_addr != c->peer.sin_addr.s_addr ||
                          from.sin_port != c->peer.sin_port)) return 0;
@@ -79,32 +106,26 @@ static int32 transmit(void *ref, const Uint16 *words, Uint32 count)
     if (result < 0) {
         int error = fdError();
         if (error == EWOULDBLOCK || error == ENOBUFS) return 0;
-        c->faulted = 1; return -1;
+        if (error == EBADF) c6655_ndk_udp_invalidate(c);
+        else c->faulted = 1;
+        return -1;
     }
     /* Complete local datagram submission is not a remote acknowledgement. */
     if ((Uint32)result != count) { c->faulted = 1; return -1; }
     return result;
 }
-static int16 close_channel(void *ref)
-{
-    C6655NdkUdpChannel *c = (C6655NdkUdpChannel *)ref;
-    if (c->socket != INVALID_SOCKET && fdClose(c->socket) < 0) {
-        c->faulted = c->retry_pending = 1; return -1;
-    }
-    reset(c); return 1;
-}
 static int16 transport_open(void *ref)
 {
     C6655NdkUdpChannel *c = (C6655NdkUdpChannel *)ref;
     int ready;
-    if (c->faulted) return C2837X_IODEVICE_ERROR;
+    if (c->faulted) return PIL_IODEVICE_ERROR;
     if (c->socket == INVALID_SOCKET)
-        return open_channel(c) < 0 ? C2837X_IODEVICE_ERROR : 0;
+        return open_channel(c) < 0 ? PIL_IODEVICE_ERROR : 0;
     if (c->peer_valid) return 1;
     ready = stage(c);
     if (ready < 0) c->faulted = 1;
     return ready;
 }
-const C2837xBlock_IoDeviceOps c6655_ndk_udp_ops = {
+const Pil_IoDeviceOps c6655_ndk_udp_ops = {
     transport_open, receive, transmit, close_channel
 };

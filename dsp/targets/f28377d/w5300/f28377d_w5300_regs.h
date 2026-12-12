@@ -1,27 +1,27 @@
-#ifndef C2837X_W5300_REGS_H
-#define C2837X_W5300_REGS_H
+#ifndef F28377D_W5300_REGS_H
+#define F28377D_W5300_REGS_H
 
 /*
- * W5300 register and bit definitions for C2837xBlock project.
+ * W5300 register and bit definitions for Pil project.
  * Register names follow the W5300 datasheet convention (Sn_MR, Sn_CR, etc.).
- * Project macros use C2837X_W5300_* prefix.
+ * Project macros use F28377D_W5300_* prefix.
  */
 
-#define C2837X_W5300_MAX_SOCK_NUM 8
+#define F28377D_W5300_MAX_SOCK_NUM 8
 
-#define C2837X_W5300_DIRECT_MODE   1
-#define C2837X_W5300_INDIRECT_MODE 2
+#define F28377D_W5300_DIRECT_MODE   1
+#define F28377D_W5300_INDIRECT_MODE 2
 
-#define C2837X_W5300_ADDRESS_MODE C2837X_W5300_DIRECT_MODE
+#define F28377D_W5300_ADDRESS_MODE F28377D_W5300_DIRECT_MODE
 
 /*
  * Base address of W5300 on the target host system.
  */
-#define C2837X_W5300_MAP_BASE 0x380000u
+#define F28377D_W5300_MAP_BASE 0x380000u
 
-#if (C2837X_W5300_ADDRESS_MODE == C2837X_W5300_DIRECT_MODE)
-#define COMMON_REG_BASE  C2837X_W5300_MAP_BASE
-#define SOCKET_REG_BASE  (C2837X_W5300_MAP_BASE + 0x0200u)
+#if (F28377D_W5300_ADDRESS_MODE == F28377D_W5300_DIRECT_MODE)
+#define COMMON_REG_BASE  F28377D_W5300_MAP_BASE
+#define SOCKET_REG_BASE  (F28377D_W5300_MAP_BASE + 0x0200u)
 #else
 #define COMMON_REG_BASE  0u
 #define SOCKET_REG_BASE  0x0200u
@@ -30,17 +30,17 @@
 #define SOCKET_REG_SIZE 0x40u
 
 /* ---- Mode register ---- */
-#define MR   (C2837X_W5300_MAP_BASE)
+#define MR   (F28377D_W5300_MAP_BASE)
 #define MR0  MR
 #define MR1  (MR + 1u)
 
 /* ---- Indirect mode address register ---- */
-#define IDM_AR  (C2837X_W5300_MAP_BASE + 0x02u)
+#define IDM_AR  (F28377D_W5300_MAP_BASE + 0x02u)
 #define IDM_AR0 IDM_AR
 #define IDM_AR1 (IDM_AR + 1u)
 
 /* ---- Indirect mode data register ---- */
-#define IDM_DR  (C2837X_W5300_MAP_BASE + 0x04u)
+#define IDM_DR  (F28377D_W5300_MAP_BASE + 0x04u)
 #define IDM_DR0 IDM_DR
 #define IDM_DR1 (IDM_DR + 1u)
 
@@ -334,7 +334,7 @@
 #define Sn_MR_IPRAW  0x03u
 #define Sn_MR_MACRAW 0x04u
 #define Sn_MR_PPPoE  0x05u
-#define C2837X_W5300_SN_MR_PROTOCOL_MASK 0x0Fu
+#define F28377D_W5300_SN_MR_PROTOCOL_MASK 0x0Fu
 
 /* ---- Sn_CR command values ---- */
 #define Sn_CR_OPEN      0x01u
@@ -380,4 +380,4 @@
 #define SOCK_MACRAW      0x42u
 #define SOCK_PPPoE       0x5Fu
 
-#endif /* C2837X_W5300_REGS_H */
+#endif /* F28377D_W5300_REGS_H */

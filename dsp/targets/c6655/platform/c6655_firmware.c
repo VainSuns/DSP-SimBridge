@@ -6,6 +6,15 @@
 #include <ti/sysbios/knl/Task.h>
 #include <ti/sysbios/knl/Semaphore.h>
 #include <ti/sysbios/knl/Clock.h>
+
+/* The default heap is uncached DMA memory. Supply both Task stacks from L2. */
+#pragma DATA_SECTION(pil_stack, ".far:pilTaskStacks")
+#pragma DATA_ALIGN(pil_stack, 8)
+static unsigned char pil_stack[32768];
+#pragma DATA_SECTION(network_stack, ".far:pilTaskStacks")
+#pragma DATA_ALIGN(network_stack, 8)
+static unsigned char network_stack[32768];
+
 static C6655Pil *runner;
 static C6655NdkWait *network_wait;
 static Task_Handle pil_task_handle, network_task_handle;
@@ -79,7 +88,7 @@ int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network)
     if (runner || !network || !network->channels || !network->poll || !network->retry ||
         !network->count || network->count > C6655_NDK_CHANNEL_LIMIT ||
         !pil || pil->count != network->count || network->time_us != pil->time_us ||
-        pil->time_us != c2837x_block_time_us || pil->wait != c6655_ndk_wait ||
+        pil->time_us != pil_time_us || pil->wait != c6655_ndk_wait ||
         pil->wait_context != network || c6655_pil_init(pil) < 0) return -1;
     for (i = 0; i < network->count; ++i) {
         if (!network->channels[i] || !network->channels[i]->port) return -1;
@@ -96,10 +105,13 @@ int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network)
     if (!started || !stopped) goto fail;
     Task_Params_init(&params);
     params.priority = 5;
-    params.stackSize = 32768;
+    params.stack = pil_stack;
+    params.stackSize = sizeof(pil_stack);
     pil_task_handle = Task_create(pil_task, &params, &error);
     if (!pil_task_handle) goto fail;
     params.priority = 8;
+    params.stack = network_stack;
+    params.stackSize = sizeof(network_stack);
     params.arg0 = (UArg)&network_hooks;
     network_task_handle = Task_create(c6655_network_task, &params, &error);
     if (!network_task_handle) goto fail;

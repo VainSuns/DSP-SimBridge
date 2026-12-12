@@ -6,12 +6,14 @@
 #include <ti/csl/csl_pscAux.h>
 #include <ti/platform/platform.h>
 static uint64_t timestamp_hz;
-Uint32 c2837x_block_time_us(void)
+static uint64_t ticks_per_us;
+Uint32 pil_time_us(void)
 {
     Types_Timestamp64 ticks;
     uint64_t value;
     Timestamp_get64(&ticks);
     value=((uint64_t)ticks.hi<<32)|ticks.lo;
+    if (ticks_per_us) return (Uint32)(value / ticks_per_us);
     /* Split before multiply to preserve the full TSC lifetime. */
     return (Uint32)((value/timestamp_hz)*1000000u+
                    ((value%timestamp_hz)*1000000u)/timestamp_hz);
@@ -28,6 +30,7 @@ int c6655_board_init(void)
     Timestamp_getFreq(&freq);
     timestamp_hz=((uint64_t)freq.hi<<32)|freq.lo;
     if (!timestamp_hz || DNUM) return -1;
+    ticks_per_us = timestamp_hz % 1000000u == 0 ? timestamp_hz / 1000000u : 0;
     CSL_PSC_enablePowerDomain(CSL_PSC_PD_ALWAYSON);
     CSL_PSC_setModuleNextState(CSL_PSC_LPSC_EMAC_SS,PSC_MODSTATE_ENABLE);
     CSL_PSC_startStateTransition(CSL_PSC_PD_ALWAYSON);
@@ -49,7 +52,7 @@ int c6655_board_init(void)
     CSL_BootCfgLockKicker();
     return tries==1000 ? -1 : 0;
 }
-int16 C2837xBlock_PlatformInit(void) { return (int16)c6655_board_init(); }
+int16 Pil_PlatformInit(void) { return (int16)c6655_board_init(); }
 uint32_t platform_get_coreid(void) { return DNUM; }
 int32_t platform_get_phy_addr(uint32_t port) { return port==0 ? 1u : 0xffffffffu; }
 Platform_STATUS platform_get_emac_start_evt_id(void) { return CSL_GEM_MACRXINTN; }

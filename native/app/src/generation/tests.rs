@@ -353,7 +353,7 @@ fn distinct_c_prefixes_remain_valid_and_mac_uses_resolved_octets() {
     let text = generated
         .candidates
         .iter()
-        .find(|file| file.path.ends_with("project/c2837x_block_project.c"))
+        .find(|file| file.path.ends_with("project/pil_project.c"))
         .unwrap();
     assert!(
         String::from_utf8_lossy(&text.bytes).contains("0x00u, 0x08u, 0xDCu, 0x01u, 0x02u, 0x03u")
@@ -447,16 +447,16 @@ fn shared_w5300_device_is_emitted_once_only_for_used_network_transports() {
         assert_eq!(
             sources
                 .iter()
-                .filter(|path| *path == "w5300/c2837x_w5300_device.c")
+                .filter(|path| *path == "w5300/f28377d_w5300_device.c")
                 .count(),
             expected
         );
         assert_eq!(
-            dsp.join("w5300/c2837x_w5300_device.h").exists(),
+            dsp.join("w5300/f28377d_w5300_device.h").exists(),
             expected == 1
         );
         assert_eq!(
-            dsp.join("w5300/c2837x_w5300_device.c").exists(),
+            dsp.join("w5300/f28377d_w5300_device.c").exists(),
             expected == 1
         );
     }

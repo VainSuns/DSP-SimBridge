@@ -510,7 +510,7 @@ static int @NAME@_stage_datagram_until(@TYPED@PcUdpSocket *socket,
                 if (error != NULL) {
                     error->kind = @MACRO@_PC_ERROR_PAYLOAD_LENGTH;
                     error->stage = "recv_header";
-                    c2837x_pc_error_set_lengths(error,
+                    pil_pc_error_set_lengths(error,
                         @MACRO@_PC_UDP_MAX_DATAGRAM_SIZE,
                         @MACRO@_PC_UDP_STAGING_CAPACITY);
                 }
@@ -530,7 +530,7 @@ static int @NAME@_stage_datagram_until(@TYPED@PcUdpSocket *socket,
             if (error != NULL) {
                 error->kind = @MACRO@_PC_ERROR_PAYLOAD_LENGTH;
                 error->stage = "recv_header";
-                c2837x_pc_error_set_lengths(error,
+                pil_pc_error_set_lengths(error,
                     @MACRO@_PC_UDP_MAX_DATAGRAM_SIZE, (uint32_t)count);
             }
             return @NAME@_fail(socket, error,
@@ -585,7 +585,7 @@ int @NAME@_pc_udp_recv_exact_until(@TYPED@PcUdpSocket *socket,
             if (error != NULL) {
                 error->kind = @MACRO@_PC_ERROR_ARGUMENT;
                 error->stage = "recv_header";
-                c2837x_pc_error_set_lengths(error,
+                pil_pc_error_set_lengths(error,
                     4u, length);
             }
             return -1;
@@ -598,7 +598,7 @@ int @NAME@_pc_udp_recv_exact_until(@TYPED@PcUdpSocket *socket,
             if (error != NULL) {
                 error->kind = @MACRO@_PC_ERROR_TRUNCATED;
                 error->stage = "recv_header";
-                c2837x_pc_error_set_lengths(error,
+                pil_pc_error_set_lengths(error,
                     4u, socket->datagram_length);
             }
             return @NAME@_fail(socket, error,
@@ -617,7 +617,7 @@ int @NAME@_pc_udp_recv_exact_until(@TYPED@PcUdpSocket *socket,
                 if (error != NULL) {
                     error->kind = @MACRO@_PC_ERROR_PAYLOAD_LENGTH;
                     error->stage = "recv_payload";
-                    c2837x_pc_error_set_lengths(error, 0u,
+                    pil_pc_error_set_lengths(error, 0u,
                         physical_payload);
                 }
                 return @NAME@_fail(socket, error,
@@ -638,7 +638,7 @@ int @NAME@_pc_udp_recv_exact_until(@TYPED@PcUdpSocket *socket,
         if (error != NULL) {
             error->kind = @MACRO@_PC_ERROR_TIMEOUT;
             error->stage = "recv_payload";
-            c2837x_pc_error_set_lengths(error,
+            pil_pc_error_set_lengths(error,
                 socket->datagram_payload_length, 0u);
         }
         return @NAME@_fail(socket, error, @MACRO@_PC_ERROR_TIMEOUT, 0);
@@ -660,7 +660,7 @@ int @NAME@_pc_udp_recv_exact_until(@TYPED@PcUdpSocket *socket,
         if (error != NULL) {
             error->kind = @MACRO@_PC_ERROR_TRUNCATED;
             error->stage = "recv_payload";
-            c2837x_pc_error_set_lengths(error, declared_payload,
+            pil_pc_error_set_lengths(error, declared_payload,
                 physical_payload);
         }
         return @NAME@_fail(socket, error,
@@ -671,7 +671,7 @@ int @NAME@_pc_udp_recv_exact_until(@TYPED@PcUdpSocket *socket,
         if (error != NULL) {
             error->kind = @MACRO@_PC_ERROR_PAYLOAD_LENGTH;
             error->stage = "recv_payload";
-            c2837x_pc_error_set_lengths(error, declared_payload,
+            pil_pc_error_set_lengths(error, declared_payload,
                 physical_payload);
         }
         return @NAME@_fail(socket, error,
@@ -681,7 +681,7 @@ int @NAME@_pc_udp_recv_exact_until(@TYPED@PcUdpSocket *socket,
         if (error != NULL) {
             error->kind = @MACRO@_PC_ERROR_ARGUMENT;
             error->stage = "recv_payload";
-            c2837x_pc_error_set_lengths(error, declared_payload, length);
+            pil_pc_error_set_lengths(error, declared_payload, length);
         }
         return @NAME@_fail(socket, error,
             @MACRO@_PC_ERROR_ARGUMENT, 0);
@@ -734,7 +734,7 @@ int @NAME@_pc_udp_send_datagram_until(@TYPED@PcUdpSocket *socket,
         if (error != NULL) {
             error->kind = @MACRO@_PC_ERROR_ARGUMENT;
             error->stage = "send";
-            c2837x_pc_error_set_lengths(error, length, 0u);
+            pil_pc_error_set_lengths(error, length, 0u);
         }
         return -1;
     }
@@ -760,7 +760,7 @@ int @NAME@_pc_udp_send_datagram_until(@TYPED@PcUdpSocket *socket,
     if (count != (int)length) {
         socket->last_transfer_count = count > 0 ? (uint32_t)count : 0u;
         if (error != NULL) {
-            c2837x_pc_error_set_lengths(error, length,
+            pil_pc_error_set_lengths(error, length,
                 count > 0 ? (uint32_t)count : 0u);
         }
         return @NAME@_fail(socket, error, @MACRO@_PC_ERROR_SOCKET, 0);

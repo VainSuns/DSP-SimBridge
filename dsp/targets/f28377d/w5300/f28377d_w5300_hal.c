@@ -1,12 +1,12 @@
 /*
- * W5300 hardware abstraction layer implementation for C2837x.
+ * W5300 hardware abstraction layer implementation for F28377D.
  */
 
-#include "c2837x_w5300_hal.h"
+#include "f28377d_w5300_hal.h"
 
-Uint16 c2837x_w5300_fifo_swap = 0;
+Uint16 f28377d_w5300_fifo_swap = 0;
 
-static int16 c2837x_w5300_init_emif1(void)
+static int16 f28377d_w5300_init_emif1(void)
 {
     Uint16 ErrCount = 0;
 
@@ -126,39 +126,39 @@ static int16 c2837x_w5300_init_emif1(void)
     return (ErrCount == 0u) ? 0 : -1;
 }
 
-void c2837x_w5300_reset(void)
+void f28377d_w5300_reset(void)
 {
-    GPIO_WritePin(C2837X_W5300_RESET_PIN, 0);
-    DELAY_US(C2837X_W5300_RESET_ASSERT_US);
-    GPIO_WritePin(C2837X_W5300_RESET_PIN, 1);
-    DELAY_US(C2837X_W5300_RESET_SETTLE_US);
+    GPIO_WritePin(F28377D_W5300_RESET_PIN, 0);
+    DELAY_US(F28377D_W5300_RESET_ASSERT_US);
+    GPIO_WritePin(F28377D_W5300_RESET_PIN, 1);
+    DELAY_US(F28377D_W5300_RESET_SETTLE_US);
 }
 
-int16 c2837x_w5300_init(void)
+int16 f28377d_w5300_init(void)
 {
-    GPIO_SetupPinMux(C2837X_W5300_RESET_PIN, GPIO_MUX_CPU1, 0);
-    GPIO_SetupPinOptions(C2837X_W5300_RESET_PIN, GPIO_OUTPUT, GPIO_PUSHPULL);
+    GPIO_SetupPinMux(F28377D_W5300_RESET_PIN, GPIO_MUX_CPU1, 0);
+    GPIO_SetupPinOptions(F28377D_W5300_RESET_PIN, GPIO_OUTPUT, GPIO_PUSHPULL);
 
-    if (c2837x_w5300_init_emif1() != 0)
+    if (f28377d_w5300_init_emif1() != 0)
         return -1;
 
-    c2837x_w5300_reset();
+    f28377d_w5300_reset();
     return 0;
 }
 
-static inline Uint16 c2837x_w5300_swap16(Uint16 value)
+static inline Uint16 f28377d_w5300_swap16(Uint16 value)
 {
     return (Uint16)((value << 8) | (value >> 8));
 }
 
 #if __TI_COMPILER_VERSION__ >= 15009000
-    #pragma CODE_SECTION(c2837x_w5300_read16, ".TI.ramfunc");
+    #pragma CODE_SECTION(f28377d_w5300_read16, ".TI.ramfunc");
 #else
-    #pragma CODE_SECTION(c2837x_w5300_read16, "ramfuncs");
+    #pragma CODE_SECTION(f28377d_w5300_read16, "ramfuncs");
 #endif
-Uint16 c2837x_w5300_read16(Uint32 addr)
+Uint16 f28377d_w5300_read16(Uint32 addr)
 {
-#if (C2837X_W5300_ADDRESS_MODE == C2837X_W5300_DIRECT_MODE)
+#if (F28377D_W5300_ADDRESS_MODE == F28377D_W5300_DIRECT_MODE)
     return (*((volatile Uint16*)(addr)));
 #else
     volatile Uint16 data;
@@ -169,13 +169,13 @@ Uint16 c2837x_w5300_read16(Uint32 addr)
 }
 
 #if __TI_COMPILER_VERSION__ >= 15009000
-    #pragma CODE_SECTION(c2837x_w5300_write16, ".TI.ramfunc");
+    #pragma CODE_SECTION(f28377d_w5300_write16, ".TI.ramfunc");
 #else
-    #pragma CODE_SECTION(c2837x_w5300_write16, "ramfuncs");
+    #pragma CODE_SECTION(f28377d_w5300_write16, "ramfuncs");
 #endif
-void c2837x_w5300_write16(Uint32 addr, Uint16 data)
+void f28377d_w5300_write16(Uint32 addr, Uint16 data)
 {
-#if (C2837X_W5300_ADDRESS_MODE == C2837X_W5300_DIRECT_MODE)
+#if (F28377D_W5300_ADDRESS_MODE == F28377D_W5300_DIRECT_MODE)
     (*((volatile Uint16*)(addr))) = data;
 #else
     *((volatile Uint16*)IDM_AR) = addr;
@@ -184,38 +184,38 @@ void c2837x_w5300_write16(Uint32 addr, Uint16 data)
 }
 
 #if __TI_COMPILER_VERSION__ >= 15009000
-    #pragma CODE_SECTION(c2837x_w5300_issue_sn_cr, ".TI.ramfunc");
+    #pragma CODE_SECTION(f28377d_w5300_issue_sn_cr, ".TI.ramfunc");
 #else
-    #pragma CODE_SECTION(c2837x_w5300_issue_sn_cr, "ramfuncs");
+    #pragma CODE_SECTION(f28377d_w5300_issue_sn_cr, "ramfuncs");
 #endif
-void c2837x_w5300_issue_sn_cr(Uint16 sn, Uint16 command)
+void f28377d_w5300_issue_sn_cr(Uint16 sn, Uint16 command)
 {
-    C2837X_W5300_ASSERT(sn < C2837X_W5300_MAX_SOCK_NUM && command != 0u);
-    c2837x_w5300_write8(Sn_CR(sn), command);
+    F28377D_W5300_ASSERT(sn < F28377D_W5300_MAX_SOCK_NUM && command != 0u);
+    f28377d_w5300_write8(Sn_CR(sn), command);
 }
 
-int16 c2837x_w5300_poll_sn_cr(Uint16 sn)
+int16 f28377d_w5300_poll_sn_cr(Uint16 sn)
 {
-    C2837X_W5300_ASSERT(sn < C2837X_W5300_MAX_SOCK_NUM);
-    return (c2837x_w5300_read8(Sn_CR(sn)) == 0u) ? 1 : 0;
+    F28377D_W5300_ASSERT(sn < F28377D_W5300_MAX_SOCK_NUM);
+    return (f28377d_w5300_read8(Sn_CR(sn)) == 0u) ? 1 : 0;
 }
 
 #if __TI_COMPILER_VERSION__ >= 15009000
-    #pragma CODE_SECTION(c2837x_w5300_get_sn_tx_fsr, ".TI.ramfunc");
+    #pragma CODE_SECTION(f28377d_w5300_get_sn_tx_fsr, ".TI.ramfunc");
 #else
-    #pragma CODE_SECTION(c2837x_w5300_get_sn_tx_fsr, "ramfuncs");
+    #pragma CODE_SECTION(f28377d_w5300_get_sn_tx_fsr, "ramfuncs");
 #endif
-int16 c2837x_w5300_get_sn_tx_fsr(Uint16 sn, Uint32 *value)
+int16 f28377d_w5300_get_sn_tx_fsr(Uint16 sn, Uint32 *value)
 {
     Uint16 attempt;
     Uint32 v1;
     Uint32 v2;
 
-    C2837X_W5300_ASSERT(sn < C2837X_W5300_MAX_SOCK_NUM && value != 0);
-    for (attempt = 0u; attempt < C2837X_W5300_STABLE_READ_ATTEMPTS; attempt++)
+    F28377D_W5300_ASSERT(sn < F28377D_W5300_MAX_SOCK_NUM && value != 0);
+    for (attempt = 0u; attempt < F28377D_W5300_STABLE_READ_ATTEMPTS; attempt++)
     {
-        v1 = ((Uint32)c2837x_w5300_read16(Sn_TX_FSR(sn)) << 16) | c2837x_w5300_read16(Sn_TX_FSR2(sn));
-        v2 = ((Uint32)c2837x_w5300_read16(Sn_TX_FSR(sn)) << 16) | c2837x_w5300_read16(Sn_TX_FSR2(sn));
+        v1 = ((Uint32)f28377d_w5300_read16(Sn_TX_FSR(sn)) << 16) | f28377d_w5300_read16(Sn_TX_FSR2(sn));
+        v2 = ((Uint32)f28377d_w5300_read16(Sn_TX_FSR(sn)) << 16) | f28377d_w5300_read16(Sn_TX_FSR2(sn));
         if (v1 == v2)
         {
             *value = v1;
@@ -226,21 +226,21 @@ int16 c2837x_w5300_get_sn_tx_fsr(Uint16 sn, Uint32 *value)
 }
 
 #if __TI_COMPILER_VERSION__ >= 15009000
-    #pragma CODE_SECTION(c2837x_w5300_get_sn_rx_rsr, ".TI.ramfunc");
+    #pragma CODE_SECTION(f28377d_w5300_get_sn_rx_rsr, ".TI.ramfunc");
 #else
-    #pragma CODE_SECTION(c2837x_w5300_get_sn_rx_rsr, "ramfuncs");
+    #pragma CODE_SECTION(f28377d_w5300_get_sn_rx_rsr, "ramfuncs");
 #endif
-int16 c2837x_w5300_get_sn_rx_rsr(Uint16 sn, Uint32 *value)
+int16 f28377d_w5300_get_sn_rx_rsr(Uint16 sn, Uint32 *value)
 {
     Uint16 attempt;
     Uint32 v1;
     Uint32 v2;
 
-    C2837X_W5300_ASSERT(sn < C2837X_W5300_MAX_SOCK_NUM && value != 0);
-    for (attempt = 0u; attempt < C2837X_W5300_STABLE_READ_ATTEMPTS; attempt++)
+    F28377D_W5300_ASSERT(sn < F28377D_W5300_MAX_SOCK_NUM && value != 0);
+    for (attempt = 0u; attempt < F28377D_W5300_STABLE_READ_ATTEMPTS; attempt++)
     {
-        v1 = ((Uint32)c2837x_w5300_read16(Sn_RX_RSR(sn)) << 16) | c2837x_w5300_read16(Sn_RX_RSR2(sn));
-        v2 = ((Uint32)c2837x_w5300_read16(Sn_RX_RSR(sn)) << 16) | c2837x_w5300_read16(Sn_RX_RSR2(sn));
+        v1 = ((Uint32)f28377d_w5300_read16(Sn_RX_RSR(sn)) << 16) | f28377d_w5300_read16(Sn_RX_RSR2(sn));
+        v2 = ((Uint32)f28377d_w5300_read16(Sn_RX_RSR(sn)) << 16) | f28377d_w5300_read16(Sn_RX_RSR2(sn));
         if (v1 == v2)
         {
             *value = v1;
@@ -251,11 +251,11 @@ int16 c2837x_w5300_get_sn_rx_rsr(Uint16 sn, Uint32 *value)
 }
 
 #if __TI_COMPILER_VERSION__ >= 15009000
-    #pragma CODE_SECTION(c2837x_w5300_write_stream, ".TI.ramfunc");
+    #pragma CODE_SECTION(f28377d_w5300_write_stream, ".TI.ramfunc");
 #else
-    #pragma CODE_SECTION(c2837x_w5300_write_stream, "ramfuncs");
+    #pragma CODE_SECTION(f28377d_w5300_write_stream, "ramfuncs");
 #endif
-Uint32 c2837x_w5300_write_stream(Uint16 sn, const Uint16* dsp_data, Uint32 wire_byte_count)
+Uint32 f28377d_w5300_write_stream(Uint16 sn, const Uint16* dsp_data, Uint32 wire_byte_count)
 {
     Uint32 i;
     const Uint32 word_count = (wire_byte_count + 1U) >> 1;
@@ -268,31 +268,31 @@ Uint32 c2837x_w5300_write_stream(Uint16 sn, const Uint16* dsp_data, Uint32 wire_
         if ((bi + 1U) >= wire_byte_count)
             word &= 0x00FFu;
 
-        if (!c2837x_w5300_fifo_swap)
-            word = c2837x_w5300_swap16(word);
+        if (!f28377d_w5300_fifo_swap)
+            word = f28377d_w5300_swap16(word);
 
-        c2837x_w5300_write16(Sn_TX_FIFOR(sn), word);
+        f28377d_w5300_write16(Sn_TX_FIFOR(sn), word);
     }
     return wire_byte_count;
 }
 
 #if __TI_COMPILER_VERSION__ >= 15009000
-    #pragma CODE_SECTION(c2837x_w5300_read_stream, ".TI.ramfunc");
+    #pragma CODE_SECTION(f28377d_w5300_read_stream, ".TI.ramfunc");
 #else
-    #pragma CODE_SECTION(c2837x_w5300_read_stream, "ramfuncs");
+    #pragma CODE_SECTION(f28377d_w5300_read_stream, "ramfuncs");
 #endif
-Uint32 c2837x_w5300_read_stream(Uint16 sn, Uint16* dsp_data, Uint32 wire_byte_count)
+Uint32 f28377d_w5300_read_stream(Uint16 sn, Uint16* dsp_data, Uint32 wire_byte_count)
 {
     Uint32 i;
     const Uint32 word_count = (wire_byte_count + 1U) >> 1;
 
     for (i = 0; i < word_count; i++)
     {
-        Uint16 word = c2837x_w5300_read16(Sn_RX_FIFOR(sn));
+        Uint16 word = f28377d_w5300_read16(Sn_RX_FIFOR(sn));
         Uint32 bi = i << 1;
 
-        if (!c2837x_w5300_fifo_swap)
-            word = c2837x_w5300_swap16(word);
+        if (!f28377d_w5300_fifo_swap)
+            word = f28377d_w5300_swap16(word);
 
         if ((bi + 1U) >= wire_byte_count)
             word &= 0x00FFu;

@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_ROOT = ROOT / "app" / "templates"
-ERROR_HEADER = ROOT / "simulink" / "c2837x_block_pc_error.h"
+ERROR_HEADER = ROOT / "simulink" / "pil_pc_error.h"
 FIXTURE = ROOT / "tests" / "pc" / "pc_udp_host_test.c"
 
 

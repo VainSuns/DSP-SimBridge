@@ -55,13 +55,20 @@ try {
         $isDriver=$driverSources -contains $source
         $objectName=if($isDriver){"ti_$($source.BaseName).obj"}else{"source_$index.obj"}
         $obj=Join-Path $OutputDirectory $objectName
-        $arguments=@('-mv6600','--abi=eabi','--define=C665_PLATFORMS','--define=SOC_C6657','--define=C6657','--define=C2837X_BLOCK_TARGET_C6655',('--cmd_file='+$config+'/compiler.opt'),'-c',('--output_file='+$obj))
+        $arguments=@('-mv6600','--abi=eabi','--define=C665_PLATFORMS','--define=SOC_C6657','--define=C6657','--define=PIL_TARGET_C6655',('--cmd_file='+$config+'/compiler.opt'),'-c',('--output_file='+$obj))
         foreach($include in $includes){$arguments+=('--include_path='+$include)}
         if($isDriver) {
             $arguments+=@('-O2','--define=_INCLUDE_NIMU_CODE','--define=MAKEFILE_BUILD','--define=EMAC_DEBUG')
             foreach($include in $driverIncludes){$arguments+=('--include_path='+$include)}
         } else {
             $arguments+='--c99'
+            # External references are absolute. Added sources and user algorithms
+            # keep their original compiler and floating-point settings.
+            if ($index -lt $sourcePaths.Count -and
+                ![IO.Path]::IsPathRooted($sourcePaths[$index]) -and
+                $source.Name -notlike '*_algorithm.c') {
+                $arguments+='-O2'
+            }
         }
         & $compiler @arguments $source.FullName
         if($LASTEXITCODE -ne 0){throw "Compile failed: $($source.FullName)"}

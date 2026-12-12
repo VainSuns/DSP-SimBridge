@@ -31,10 +31,10 @@ typedef struct
     uint32_t close_calls;
     uint32_t purge_calls;
     uint32_t purge_flags;
-    c2837x_pc_serial_test_dcb_t driver_dcb;
-    c2837x_pc_serial_test_dcb_t configured_dcb;
+    pil_pc_serial_test_dcb_t driver_dcb;
+    pil_pc_serial_test_dcb_t configured_dcb;
     uint32_t configured_baud;
-    c2837x_pc_serial_test_timeouts_t timeout_history[MAX_CALLS];
+    pil_pc_serial_test_timeouts_t timeout_history[MAX_CALLS];
     uint32_t timeout_count;
     uint8_t read_source[MAX_BYTES];
     uint32_t read_source_length;
@@ -109,7 +109,7 @@ static int fake_close(uintptr_t native_handle, uint32_t *os_error,
 }
 
 static int fake_get_dcb(uintptr_t native_handle,
-    c2837x_pc_serial_test_dcb_t *dcb, uint32_t *os_error, void *user_data)
+    pil_pc_serial_test_dcb_t *dcb, uint32_t *os_error, void *user_data)
 {
     fake_peer_t *fake = (fake_peer_t *)user_data;
     (void)native_handle;
@@ -123,7 +123,7 @@ static int fake_get_dcb(uintptr_t native_handle,
 }
 
 static int fake_set_dcb(uintptr_t native_handle,
-    const c2837x_pc_serial_test_dcb_t *dcb, uint32_t *os_error,
+    const pil_pc_serial_test_dcb_t *dcb, uint32_t *os_error,
     void *user_data)
 {
     fake_peer_t *fake = (fake_peer_t *)user_data;
@@ -139,7 +139,7 @@ static int fake_set_dcb(uintptr_t native_handle,
 }
 
 static int fake_set_timeouts(uintptr_t native_handle,
-    const c2837x_pc_serial_test_timeouts_t *timeouts, uint32_t *os_error,
+    const pil_pc_serial_test_timeouts_t *timeouts, uint32_t *os_error,
     void *user_data)
 {
     fake_peer_t *fake = (fake_peer_t *)user_data;
@@ -241,9 +241,9 @@ static int fake_write(uintptr_t native_handle, const uint8_t *buffer,
     return 1;
 }
 
-static c2837x_pc_serial_test_hooks_t make_hooks(void)
+static pil_pc_serial_test_hooks_t make_hooks(void)
 {
-    c2837x_pc_serial_test_hooks_t hooks;
+    pil_pc_serial_test_hooks_t hooks;
     memset(&hooks, 0, sizeof(hooks));
     hooks.query_frequency = fake_query_frequency;
     hooks.query_counter = fake_query_counter;
@@ -277,26 +277,26 @@ static void initialize_fake(fake_peer_t *fake)
 }
 
 static int initialize_serial(fake_peer_t *fake,
-    c2837x_pc_serial_t *serial)
+    pil_pc_serial_t *serial)
 {
-    c2837x_pc_serial_test_hooks_t hooks = make_hooks();
-    c2837x_pc_serial_error_t error;
-    if (c2837x_pc_serial_init_with_test_hooks(serial, &hooks, fake,
+    pil_pc_serial_test_hooks_t hooks = make_hooks();
+    pil_pc_serial_error_t error;
+    if (pil_pc_serial_init_with_test_hooks(serial, &hooks, fake,
             &error) != 0) return 0;
-    if (c2837x_pc_serial_open(serial, COM_NUMBER, &error) != 0) return 0;
-    if (c2837x_pc_serial_configure(serial, REQUESTED_BAUD, &error) != 0) {
+    if (pil_pc_serial_open(serial, COM_NUMBER, &error) != 0) return 0;
+    if (pil_pc_serial_configure(serial, REQUESTED_BAUD, &error) != 0) {
         return 0;
     }
-    if (c2837x_pc_serial_purge(serial,
-            C2837X_PC_SERIAL_PURGE_RX | C2837X_PC_SERIAL_PURGE_TX,
+    if (pil_pc_serial_purge(serial,
+            PIL_PC_SERIAL_PURGE_RX | PIL_PC_SERIAL_PURGE_TX,
             &error) != 0) return 0;
     return 1;
 }
 
-static void reset_pc_error(c2837x_pc_error_t *error)
+static void reset_pc_error(pil_pc_error_t *error)
 {
-    c2837x_pc_error_reset(error, "axis_alpha", "fixture");
-    c2837x_pc_error_set_com_and_baud(error, COM_NUMBER, REQUESTED_BAUD);
+    pil_pc_error_reset(error, "axis_alpha", "fixture");
+    pil_pc_error_set_com_and_baud(error, COM_NUMBER, REQUESTED_BAUD);
 }
 
 static void expected_sim_start(uint8_t *frame)
@@ -316,7 +316,7 @@ static void expected_sim_start(uint8_t *frame)
 
 static int configuration_matches(const fake_peer_t *fake)
 {
-    const c2837x_pc_serial_test_dcb_t *dcb = &fake->configured_dcb;
+    const pil_pc_serial_test_dcb_t *dcb = &fake->configured_dcb;
     return strcmp(fake->opened_path, "\\\\.\\COM7") == 0 &&
         fake->configured_baud == REQUESTED_BAUD &&
         dcb->BaudRate == REQUESTED_BAUD && dcb->ByteSize == 8u &&
@@ -328,7 +328,7 @@ static int configuration_matches(const fake_peer_t *fake)
         dcb->fNull == 0u && dcb->fAbortOnError == 0u &&
         dcb->fDtrControl == 0u && dcb->fRtsControl == 0u &&
         fake->purge_calls == 1u && fake->purge_flags ==
-            (C2837X_PC_SERIAL_PURGE_RX | C2837X_PC_SERIAL_PURGE_TX);
+            (PIL_PC_SERIAL_PURGE_RX | PIL_PC_SERIAL_PURGE_TX);
 }
 
 static int test_happy_path(void)
@@ -343,8 +343,8 @@ static int test_happy_path(void)
     static const uint8_t expected_output_payload[] = {
         0x00u, 0x00u, 0x00u, 0x00u, 0xefu, 0xbeu};
     fake_peer_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_error_t error;
     uint8_t expected_start[10];
     uint8_t input_frame[10] = {0u};
     uint8_t output_payload[6] = {0u};
@@ -414,20 +414,20 @@ static int test_happy_path(void)
             "happy OUTPUT_DATA step and uint16 sentinel")) return 0;
     if (!check(fake.open_calls == 1u && fake.write_request_count == 6u &&
             fake.read_request_count == 11u &&
-            c2837x_pc_serial_is_valid(&serial),
+            pil_pc_serial_is_valid(&serial),
             "happy partial write/read without resend")) return 0;
 
-    c2837x_pc_serial_close(&serial);
+    pil_pc_serial_close(&serial);
     return check(fake.close_calls == 1u &&
-            !c2837x_pc_serial_is_valid(&serial), "happy session cleanup");
+            !pil_pc_serial_is_valid(&serial), "happy session cleanup");
 }
 
 static int test_deadline_timeout(void)
 {
     static const uint8_t partial_response[] = {0x05u, 0x00u};
     fake_peer_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_error_t error;
     uint32_t timeout_start;
 
     initialize_fake(&fake);
@@ -442,11 +442,11 @@ static int test_deadline_timeout(void)
     reset_pc_error(&error);
     if (!check(axis_alpha_protocol_wait_response(&serial, 5u, &error) != 0,
             "deadline response fails")) return 0;
-    if (!check(error.kind == C2837X_PC_ERROR_TIMEOUT &&
+    if (!check(error.kind == PIL_PC_ERROR_TIMEOUT &&
             strcmp(error.stage, "recv_header") == 0 &&
             error.expected_length == 4u && error.actual_length == 2u &&
             serial.last_transfer_count == 2u &&
-            !c2837x_pc_serial_is_valid(&serial),
+            !pil_pc_serial_is_valid(&serial),
             "deadline timeout preserves partial progress")) return 0;
     if (!check(fake.close_calls == 1u && fake.open_calls == 1u &&
             fake.write_request_count == 0u && fake.timeout_count >=
@@ -463,8 +463,8 @@ static int test_serial_error(void)
 {
     const uint32_t expected_os_error = 4321u;
     fake_peer_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_error_t error;
 
     initialize_fake(&fake);
     fake.write_success = 0;
@@ -475,13 +475,13 @@ static int test_serial_error(void)
     if (!check(axis_alpha_protocol_send_sim_start(&serial,
             AXIS_ALPHA_PROTOCOL_VERSION, AXIS_ALPHA_SFUN_INTERFACE_HASH,
             100u, &error) != 0, "serial error send fails")) return 0;
-    if (!check(error.kind == C2837X_PC_ERROR_SERIAL &&
+    if (!check(error.kind == PIL_PC_ERROR_SERIAL &&
             strcmp(error.stage, "send_frame") == 0 &&
             error.com_number == COM_NUMBER &&
             error.requested_baud == REQUESTED_BAUD &&
-            (error.available & C2837X_PC_ERROR_HAS_OS_ERROR_CODE) != 0u &&
+            (error.available & PIL_PC_ERROR_HAS_OS_ERROR_CODE) != 0u &&
             error.os_error_code == expected_os_error &&
-            !c2837x_pc_serial_is_valid(&serial),
+            !pil_pc_serial_is_valid(&serial),
             "serial error category stage COM baud OS code")) return 0;
     return check(fake.open_calls == 1u && fake.close_calls == 1u &&
         fake.write_request_count == 1u, "serial error no retry or reopen");
@@ -492,8 +492,8 @@ static int test_protocol_error(void)
     static const uint8_t dsp_error_response[] = {
         0x05u, 0x00u, 0x02u, 0x00u, 0x04u, 0x00u};
     fake_peer_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_error_t error;
 
     initialize_fake(&fake);
     memcpy(fake.read_source, dsp_error_response,
@@ -511,10 +511,10 @@ static int test_protocol_error(void)
     reset_pc_error(&error);
     if (!check(axis_alpha_protocol_wait_response(&serial, 100u, &error) != 0,
             "protocol DSP error fails")) return 0;
-    if (!check(error.kind == C2837X_PC_ERROR_DSP_RESPONSE &&
+    if (!check(error.kind == PIL_PC_ERROR_DSP_RESPONSE &&
             strcmp(error.stage, "wait_response") == 0 &&
             error.dsp_error == AXIS_ALPHA_ERR_STATE &&
-            !c2837x_pc_serial_is_valid(&serial),
+            !pil_pc_serial_is_valid(&serial),
             "protocol error parser category and cleanup")) return 0;
     return check(fake.open_calls == 1u && fake.close_calls == 1u &&
         fake.write_request_count == 1u && fake.read_request_count == 2u,

@@ -28,7 +28,6 @@ pub(super) fn assets(root: &Path, result: &mut Build) {
         "ndk/c6655_nimu_lifecycle.c",
         "ndk/c6655_ndk_udp.c"
     );
-    add(result,root,"platform/c2837x_block_platform.h",Category::Generated,"C6655",None,"#ifndef C2837X_BLOCK_PLATFORM_H\n#define C2837X_BLOCK_PLATFORM_H\n#include \"c6655_platform.h\"\n#endif\n".into());
 }
 pub(super) fn project(
     project: &Project,
@@ -73,17 +72,17 @@ pub(super) fn project(
                 .ok_or("算法不存在。".to_owned())
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut main = String::from("#include \"c6655_firmware.h\"\n#include \"c2837x_block_project.h\"\n");
+    let mut main = String::from("#include \"c6655_firmware.h\"\n#include \"pil_project.h\"\n");
     for name in &names {
         writeln!(
             main,
-            "extern C6655NdkUdpChannel c2837x_block_{name}_iodevice_channel;"
+            "extern C6655NdkUdpChannel pil_{name}_iodevice_channel;"
         )
         .unwrap();
     }
     writeln!(
         main,
-        "static C2837xBlock *instances[] = {{ {} }};",
+        "static Pil *instances[] = {{ {} }};",
         names
             .iter()
             .map(|n| format!("&g_{n}"))
@@ -96,7 +95,7 @@ pub(super) fn project(
         "static C6655NdkUdpChannel *channels[] = {{ {} }};",
         names
             .iter()
-            .map(|n| format!("&c2837x_block_{n}_iodevice_channel"))
+            .map(|n| format!("&pil_{n}_iodevice_channel"))
             .collect::<Vec<_>>()
             .join(", ")
     )
@@ -107,8 +106,8 @@ pub(super) fn project(
          static C6655PilRetry pil_retry[{n}];\n\
          static FDPOLLITEM poll_items[{n}];\n\
          static C6655NdkRetry ndk_retry[{n}];\n\
-         static C6655NdkWait network_wait = {{ channels, poll_items, ndk_retry, {n}u, c2837x_block_time_us }};\n\
-         static C6655Pil pil = {{ instances, wait_items, pil_retry, {n}u, c2837x_block_time_us, c6655_ndk_wait, &network_wait, 0 }};\n\
+         static C6655NdkWait network_wait = {{ channels, poll_items, ndk_retry, {n}u, pil_time_us }};\n\
+         static C6655Pil pil = {{ instances, wait_items, pil_retry, {n}u, pil_time_us, c6655_ndk_wait, &network_wait, 0 }};\n\
          int main(void)\n{{\n    return c6655_firmware_start(&pil, &network_wait);\n}}",
         n = names.len()
     )

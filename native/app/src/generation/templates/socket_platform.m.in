@@ -4,7 +4,7 @@ if ispc
             'x86_64-w64-mingw32', 'lib');
         mingw_socket_library = fullfile(mingw_library_dir, 'libws2_32.a');
         if ~isfile(mingw_socket_library)
-            error('C2837xBlock:MexBuild:SocketLibraryUnavailable', ...
+            error('PIL:MexBuild:SocketLibraryUnavailable', ...
                 'MinGW WinSock library not found: %s', mingw_socket_library);
         end
         mex_args{end + 1} = ['-L' mingw_library_dir];
@@ -13,6 +13,6 @@ if ispc
         mex_args{end + 1} = 'ws2_32.lib';
     end
 elseif ~isunix
-    error('C2837xBlock:MexBuild:UnsupportedPlatform', ...
+    error('PIL:MexBuild:UnsupportedPlatform', ...
         'Only Windows and POSIX platforms are supported.');
 end

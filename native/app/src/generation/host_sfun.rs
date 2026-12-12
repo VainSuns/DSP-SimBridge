@@ -11,11 +11,11 @@ pub(super) fn serial_sfun(mut text: String) -> String {
             "#include <string.h>\n\n",
             "#include <string.h>\n#include <math.h>\n\n",
         )
-        .replace("@NAME@_pc_error_format", "c2837x_pc_error_format")
-        .replace("@NAME@_pc_socket_is_valid", "c2837x_pc_serial_is_valid")
-        .replace("@NAME@_pc_socket_close", "c2837x_pc_serial_close")
-        .replace("@TYPED@PcError", "c2837x_pc_error_t")
-        .replace("@MACRO@_PC_ERROR_", "C2837X_PC_ERROR_")
+        .replace("@NAME@_pc_error_format", "pil_pc_error_format")
+        .replace("@NAME@_pc_socket_is_valid", "pil_pc_serial_is_valid")
+        .replace("@NAME@_pc_socket_close", "pil_pc_serial_close")
+        .replace("@TYPED@PcError", "pil_pc_error_t")
+        .replace("@MACRO@_PC_ERROR_", "PIL_PC_ERROR_")
         .replace("context->socket", "context->serial")
         .replace("@NAME@_pc_socket_cleanup(&context->serial);\n", "")
         .replace(
@@ -24,7 +24,7 @@ pub(super) fn serial_sfun(mut text: String) -> String {
         )
         .replace(
             "@NAME@_pc_error_reset(&context->error, \"",
-            "c2837x_pc_error_reset(&context->error, \"@NAME@\", \"",
+            "pil_pc_error_reset(&context->error, \"@NAME@\", \"",
         );
     let marker = "static const char *@NAME@_sfun_copy_error";
     text = text.replace(
@@ -34,9 +34,9 @@ pub(super) fn serial_sfun(mut text: String) -> String {
             include_str!("templates/sci_error_context.c.in")
         ),
     );
-    let reset = "    c2837x_pc_error_reset(&context->error, \"@NAME@\", \"step\");\n";
-    text=text.replace(reset,&format!("{reset}    c2837x_pc_error_set_com_and_actual_baud(&context->error,\n        context->logical_com_number, @MACRO@_SFUN_REQUESTED_BAUD, @MACRO@_SFUN_ACTUAL_BAUD);\n"));
-    text=text.replace("                context->error.actual_length !=\n","                context->error.kind == C2837X_PC_ERROR_TRUNCATED &&\n                context->error.actual_length !=\n");
+    let reset = "    pil_pc_error_reset(&context->error, \"@NAME@\", \"step\");\n";
+    text=text.replace(reset,&format!("{reset}    pil_pc_error_set_com_and_actual_baud(&context->error,\n        context->logical_com_number, @MACRO@_SFUN_REQUESTED_BAUD, @MACRO@_SFUN_ACTUAL_BAUD);\n"));
+    text=text.replace("                context->error.actual_length !=\n","                context->error.kind == PIL_PC_ERROR_TRUNCATED &&\n                context->error.actual_length !=\n");
     let marker = "static void mdlInitializeSizes";
     text=text.replace(marker,&format!("{}{marker}",include_str!("templates/sci_parameters.c.in")))
         .replace("ssSetNumSFcnParams(S, 0);","ssSetNumSFcnParams(S, 1);")

@@ -1,5 +1,5 @@
 #include "simstruc.h"
-#include "c2837x_block_pc_serial.h"
+#include "pil_pc_serial.h"
 #include "sci_sfun_host_serial_test.h"
 
 #include <stdio.h>
@@ -110,7 +110,7 @@ static void run_success_lifecycle(void)
     check(sci_host_mock_open_com_number() == 7u &&
             sci_host_mock_configured_baud() == 115200u &&
             sci_host_mock_purge_flags() ==
-                (C2837X_PC_SERIAL_PURGE_RX | C2837X_PC_SERIAL_PURGE_TX),
+                (PIL_PC_SERIAL_PURGE_RX | PIL_PC_SERIAL_PURGE_TX),
         "start_requested_baud_and_purge");
     check(count_text(sci_host_mock_log(), "purge(") == 1 &&
             ordered(sci_host_mock_log(), "init;", "open(7);") &&
@@ -178,7 +178,7 @@ static void run_step_failure(sci_host_mock_mode_t mode, const char *name,
         "step_failure_no_partial_commit");
     check(context != NULL && context->step_index == 0u &&
             context->session_started == 0 &&
-            c2837x_pc_serial_is_valid(&context->serial) == 0,
+            pil_pc_serial_is_valid(&context->serial) == 0,
         "step_failure_closes_and_preserves_step");
     verify_error_text(name, &S, stage, category, extra);
     mdlTerminate(&S);

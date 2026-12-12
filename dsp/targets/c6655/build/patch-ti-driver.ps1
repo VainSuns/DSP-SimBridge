@@ -74,6 +74,11 @@ function Get-C6655DriverSources([string]$Pdk, [string]$OutputDirectory) {
     $driver = Replace-TiDriverText $driver '#include "inc/emac_loc.h"' @'
 #include "inc/emac_loc.h"
 #include "c6655_emac_lifecycle.h"
+
+/* CCS diagnostics. EMAC owns the packet on both failures. A negative return
+ * from NIMU would make NDK free the same packet a second time. */
+volatile Uint32 c6655_emac_tx_no_descriptor;
+volatile Uint32 c6655_emac_tx_submit_errors;
 '@
     $driver = Replace-TiDriverText $driver @'
     EMAC_FREE_PKT(port_num, (EMAC_PKT_DESC_T *)p_cslPkt_desc);
@@ -93,10 +98,18 @@ function Get-C6655DriverSources([string]$Pdk, [string]$OutputDirectory) {
 
             emac_queue_push( port_num, &EMAC_TX_QUEUE(port_num), csl_send_pkt );
 '@ @'
+            ++c6655_emac_tx_submit_errors;
             EMAC_FREE_PKT(port_num, p_pkt_desc);
             csl_send_pkt->AppPrivate = 0;
 
             emac_queue_push( port_num, &EMAC_TX_QUEUE(port_num), csl_send_pkt );
+'@
+    $driver = Replace-TiDriverText $driver @'
+        /* Free the packet as the packet did not go on the wire. */
+        EMAC_FREE_PKT(port_num, p_pkt_desc);
+'@ @'
+        ++c6655_emac_tx_no_descriptor;
+        EMAC_FREE_PKT(port_num, p_pkt_desc);
 '@
     $driver = Replace-TiDriverText $driver '    Uint32                  stat;' ''
     $driver = Replace-TiDriverText $driver @'

@@ -54,7 +54,7 @@ pub(super) fn instance(
         ],
     );
     if serial {
-        header=header.replace("@TYPED@PcSocket socket;","c2837x_pc_serial_t serial;\n    c2837x_pc_serial_error_t serial_error;\n    uint32_t logical_com_number;").replace("@TYPED@PcError","c2837x_pc_error_t");
+        header=header.replace("@TYPED@PcSocket socket;","pil_pc_serial_t serial;\n    pil_pc_serial_error_t serial_error;\n    uint32_t logical_com_number;").replace("@TYPED@PcError","pil_pc_error_t");
     } else if udp {
         header = header.replace("@TYPED@PcSocket", "@TYPED@PcUdpSocket");
     }
@@ -85,8 +85,18 @@ pub(super) fn instance(
         Some(algorithm.id),
         super::host_wire::render(&names, algorithm, &instance.interface, serial),
     );
-    add(result,root,&format!("{}_sfun_user_config.h",names.name),Category::User,&names.name,Some(algorithm.id),names.render(
-        "#ifndef @MACRO@_SFUN_USER_CONFIG_H\n#define @MACRO@_SFUN_USER_CONFIG_H\n/* USER-EDITABLE FILE */\n#define CONNECT_TIMEOUT_MS 5000u\n#define STEP_TIMEOUT_MS 1000u\n#define TERMINATE_TIMEOUT_MS 200u\n#endif\n"));
+    add(
+        result,
+        root,
+        &format!("{}_sfun_user_config.h", names.name),
+        Category::User,
+        &names.name,
+        Some(algorithm.id),
+        names.render(&format!(
+            "#ifndef @MACRO@_SFUN_USER_CONFIG_H\n#define @MACRO@_SFUN_USER_CONFIG_H\n/* USER-EDITABLE FILE */\n#define CONNECT_TIMEOUT_MS 5000u\n#define STEP_TIMEOUT_MS {}u\n#define TERMINATE_TIMEOUT_MS 200u\n#endif\n",
+            devices::DEFAULT_TRANSFER_TIMEOUT_MS
+        )),
+    );
     add(
         result,
         root,
@@ -94,7 +104,7 @@ pub(super) fn instance(
         Category::Generated,
         &names.name,
         Some(algorithm.id),
-        source!("simulink/c2837x_block_pc_error.h").into(),
+        source!("simulink/pil_pc_error.h").into(),
     );
 
     let mut protocol_source = normalized(source!("app/templates/protocol.c.in"));
@@ -105,18 +115,18 @@ pub(super) fn instance(
         protocol_header = protocol_header.replace("@NAME@_pc_socket.h", "@NAME@_pc_serial.h");
         for text in [&mut protocol_source, &mut protocol_header] {
             *text = text
-                .replace("@TYPED@PcErrorKind", "c2837x_pc_error_kind_t")
-                .replace("@TYPED@PcError", "c2837x_pc_error_t")
-                .replace("@TYPED@PcSocket", "c2837x_pc_serial_t")
-                .replace("@TYPED@PcDeadline", "c2837x_pc_serial_deadline_t")
-                .replace("@MACRO@_PC_ERROR_", "C2837X_PC_ERROR_");
+                .replace("@TYPED@PcErrorKind", "pil_pc_error_kind_t")
+                .replace("@TYPED@PcError", "pil_pc_error_t")
+                .replace("@TYPED@PcSocket", "pil_pc_serial_t")
+                .replace("@TYPED@PcDeadline", "pil_pc_serial_deadline_t")
+                .replace("@MACRO@_PC_ERROR_", "PIL_PC_ERROR_");
         }
         protocol_source = protocol_source
             .replace(
                 "@NAME@_pc_error_reset(error, ",
                 "@NAME@_protocol_error_reset(error, ",
             )
-            .replace("@NAME@_pc_socket_close", "c2837x_pc_serial_close")
+            .replace("@NAME@_pc_socket_close", "pil_pc_serial_close")
             .replace(
                 "@NAME@_pc_socket_send_all_until",
                 "@NAME@_pc_serial_send_all_until",
@@ -149,8 +159,8 @@ pub(super) fn instance(
             Category::Generated,
             &names.name,
             Some(algorithm.id),
-            source!("simulink/c2837x_block_pc_serial.c").replace(
-                "\"c2837x_block_pc_serial.h\"",
+            source!("simulink/pil_pc_serial.c").replace(
+                "\"pil_pc_serial.h\"",
                 &format!("\"{}_pc_serial.h\"", names.name),
             ),
         );
@@ -161,8 +171,8 @@ pub(super) fn instance(
             Category::Generated,
             &names.name,
             Some(algorithm.id),
-            source!("simulink/c2837x_block_pc_serial.h").replace(
-                "\"c2837x_block_pc_error.h\"",
+            source!("simulink/pil_pc_serial.h").replace(
+                "\"pil_pc_error.h\"",
                 &format!("\"{}_pc_error.h\"", names.name),
             ),
         );
@@ -212,7 +222,7 @@ pub(super) fn instance(
         );
     }
     let platform = if serial {
-        "if ~ispc\n    error('C2837xBlock:MexBuild:UnsupportedPlatform', 'SCI serial MEX builds are supported on Windows only.');\nend"
+        "if ~ispc\n    error('PIL:MexBuild:UnsupportedPlatform', 'SCI serial MEX builds are supported on Windows only.');\nend"
     } else {
         include_str!("templates/socket_platform.m.in")
     };

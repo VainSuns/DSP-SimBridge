@@ -30,7 +30,7 @@
 
 @SUPPORT_DEFINES@
 @SUPPORT_CHECKS@
-#if defined(C2837X_BLOCK_@MACRO@_USE_USER_CONFIG)
+#if defined(PIL_@MACRO@_USE_USER_CONFIG)
 #include "@NAME@_user_config.h"
 
 #ifndef INTERACTION_TIMEOUT

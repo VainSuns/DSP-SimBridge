@@ -2,10 +2,10 @@
  * Focused SCI-S4-01 host test.
  *
  * The fake callbacks replace only Win32/QPC external effects.  All assertions
- * exercise the production c2837x_block_pc_serial.c implementation.
+ * exercise the production pil_pc_serial.c implementation.
  */
 
-#include "c2837x_block_pc_serial.h"
+#include "pil_pc_serial.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -21,10 +21,10 @@ typedef struct
     uint32_t open_os_error;
     char opened_path[64];
     uint32_t close_calls;
-    c2837x_pc_serial_test_dcb_t driver_dcb;
+    pil_pc_serial_test_dcb_t driver_dcb;
     uint32_t configured_baud;
-    c2837x_pc_serial_test_dcb_t configured_dcb;
-    c2837x_pc_serial_test_timeouts_t timeout_history[FAKE_MAX_CALLS];
+    pil_pc_serial_test_dcb_t configured_dcb;
+    pil_pc_serial_test_timeouts_t timeout_history[FAKE_MAX_CALLS];
     uint32_t timeout_count;
     int get_dcb_success;
     int set_dcb_success;
@@ -108,7 +108,7 @@ static int fake_close(uintptr_t native_handle, uint32_t *os_error,
 }
 
 static int fake_get_dcb(uintptr_t native_handle,
-    c2837x_pc_serial_test_dcb_t *dcb, uint32_t *os_error, void *user_data)
+    pil_pc_serial_test_dcb_t *dcb, uint32_t *os_error, void *user_data)
 {
     fake_serial_t *fake = (fake_serial_t *)user_data;
     (void)native_handle;
@@ -122,7 +122,7 @@ static int fake_get_dcb(uintptr_t native_handle,
 }
 
 static int fake_set_dcb(uintptr_t native_handle,
-    const c2837x_pc_serial_test_dcb_t *dcb, uint32_t *os_error,
+    const pil_pc_serial_test_dcb_t *dcb, uint32_t *os_error,
     void *user_data)
 {
     fake_serial_t *fake = (fake_serial_t *)user_data;
@@ -138,7 +138,7 @@ static int fake_set_dcb(uintptr_t native_handle,
 }
 
 static int fake_set_timeouts(uintptr_t native_handle,
-    const c2837x_pc_serial_test_timeouts_t *timeouts, uint32_t *os_error,
+    const pil_pc_serial_test_timeouts_t *timeouts, uint32_t *os_error,
     void *user_data)
 {
     fake_serial_t *fake = (fake_serial_t *)user_data;
@@ -228,9 +228,9 @@ static int fake_write(uintptr_t native_handle, const uint8_t *buffer,
     return 1;
 }
 
-static c2837x_pc_serial_test_hooks_t make_hooks(void)
+static pil_pc_serial_test_hooks_t make_hooks(void)
 {
-    c2837x_pc_serial_test_hooks_t hooks;
+    pil_pc_serial_test_hooks_t hooks;
     memset(&hooks, 0, sizeof(hooks));
     hooks.query_frequency = fake_query_frequency;
     hooks.query_counter = fake_query_counter;
@@ -246,10 +246,10 @@ static c2837x_pc_serial_test_hooks_t make_hooks(void)
 }
 
 static int initialize_serial(fake_serial_t *fake,
-    c2837x_pc_serial_t *serial, c2837x_pc_serial_error_t *error)
+    pil_pc_serial_t *serial, pil_pc_serial_error_t *error)
 {
-    c2837x_pc_serial_test_hooks_t hooks = make_hooks();
-    return c2837x_pc_serial_init_with_test_hooks(serial, &hooks, fake, error);
+    pil_pc_serial_test_hooks_t hooks = make_hooks();
+    return pil_pc_serial_init_with_test_hooks(serial, &hooks, fake, error);
 }
 
 static void initialize_fake(fake_serial_t *fake)
@@ -296,37 +296,37 @@ static void initialize_fake(fake_serial_t *fake)
 static int test_com_paths(void)
 {
     fake_serial_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_serial_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_serial_error_t error;
     char path[32];
 
     initialize_fake(&fake);
-    if (!check(c2837x_pc_serial_format_path(5u, path, sizeof(path)) == 0 &&
+    if (!check(pil_pc_serial_format_path(5u, path, sizeof(path)) == 0 &&
             strcmp(path, "\\\\.\\COM5") == 0, "COM5 path")) return 0;
-    if (!check(c2837x_pc_serial_format_path(12u, path, sizeof(path)) == 0 &&
+    if (!check(pil_pc_serial_format_path(12u, path, sizeof(path)) == 0 &&
             strcmp(path, "\\\\.\\COM12") == 0, "COM12 path")) return 0;
     if (!check(initialize_serial(&fake, &serial, &error) == 0,
             "init for COM paths")) return 0;
-    if (!check(c2837x_pc_serial_open(&serial, 5u, &error) == 0 &&
+    if (!check(pil_pc_serial_open(&serial, 5u, &error) == 0 &&
             strcmp(fake.opened_path, "\\\\.\\COM5") == 0,
             "open COM5 through production path")) return 0;
-    c2837x_pc_serial_close(&serial);
-    if (!check(c2837x_pc_serial_open(&serial, 12u, &error) == 0 &&
+    pil_pc_serial_close(&serial);
+    if (!check(pil_pc_serial_open(&serial, 12u, &error) == 0 &&
             strcmp(fake.opened_path, "\\\\.\\COM12") == 0,
             "open COM12 through production path")) return 0;
-    c2837x_pc_serial_close(&serial);
+    pil_pc_serial_close(&serial);
     return check(fake.close_calls == 2u, "close owns both opened handles");
 }
 
 static int open_and_configure(fake_serial_t *fake,
-    c2837x_pc_serial_t *serial, c2837x_pc_serial_error_t *error)
+    pil_pc_serial_t *serial, pil_pc_serial_error_t *error)
 {
     if (!check(initialize_serial(fake, serial, error) == 0, "serial init")) {
         return 0;
     }
-    if (!check(c2837x_pc_serial_open(serial, 12u, error) == 0,
+    if (!check(pil_pc_serial_open(serial, 12u, error) == 0,
             "serial open")) return 0;
-    if (!check(c2837x_pc_serial_configure(serial, 57600u, error) == 0,
+    if (!check(pil_pc_serial_configure(serial, 57600u, error) == 0,
             "serial configure")) return 0;
     return 1;
 }
@@ -334,9 +334,9 @@ static int open_and_configure(fake_serial_t *fake,
 static int test_configuration_and_purge(void)
 {
     fake_serial_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_serial_error_t error;
-    c2837x_pc_serial_test_dcb_t *dcb;
+    pil_pc_serial_t serial;
+    pil_pc_serial_error_t error;
+    pil_pc_serial_test_dcb_t *dcb;
 
     initialize_fake(&fake);
     if (!check(fake.driver_dcb.XonChar != 0u &&
@@ -373,12 +373,12 @@ static int test_configuration_and_purge(void)
             dcb->XonChar != dcb->XoffChar,
             "driver DCB state including XON/XOFF is preserved")) return 0;
     if (!check(fake.purge_calls == 0u, "configure does not auto-purge")) return 0;
-    if (!check(c2837x_pc_serial_purge(&serial,
-            C2837X_PC_SERIAL_PURGE_RX | C2837X_PC_SERIAL_PURGE_TX,
+    if (!check(pil_pc_serial_purge(&serial,
+            PIL_PC_SERIAL_PURGE_RX | PIL_PC_SERIAL_PURGE_TX,
             &error) == 0 && fake.purge_calls == 1u &&
-            fake.purge_flags == (C2837X_PC_SERIAL_PURGE_RX |
-                C2837X_PC_SERIAL_PURGE_TX), "explicit RX/TX purge")) return 0;
-    c2837x_pc_serial_close(&serial);
+            fake.purge_flags == (PIL_PC_SERIAL_PURGE_RX |
+                PIL_PC_SERIAL_PURGE_TX), "explicit RX/TX purge")) return 0;
+    pil_pc_serial_close(&serial);
     return 1;
 }
 
@@ -386,8 +386,8 @@ static int test_partial_write(void)
 {
     static const uint8_t source[] = {1u, 2u, 3u, 4u, 5u, 6u};
     fake_serial_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_serial_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_serial_error_t error;
 
     initialize_fake(&fake);
     fake.write_plan[0] = 2u;
@@ -397,17 +397,17 @@ static int test_partial_write(void)
     fake.write_advance_ms = 1u;
     if (!check(open_and_configure(&fake, &serial, &error),
             "partial write setup")) return 0;
-    if (!check(c2837x_pc_serial_send_all(&serial, source, sizeof(source), 20u,
+    if (!check(pil_pc_serial_send_all(&serial, source, sizeof(source), 20u,
             &error) == 0, "partial write completes")) return 0;
     if (!check(fake.write_sink_length == sizeof(source) &&
             memcmp(fake.write_sink, source, sizeof(source)) == 0 &&
             serial.last_transfer_count == sizeof(source) &&
-            c2837x_pc_serial_is_valid(&serial),
+            pil_pc_serial_is_valid(&serial),
             "write-all preserves all partial progress")) return 0;
     if (!check(fake.write_request_count == 3u && fake.write_requests[0] == 6u &&
             fake.write_requests[1] == 4u && fake.write_requests[2] == 3u,
             "write requests contain only remaining bytes")) return 0;
-    c2837x_pc_serial_close(&serial);
+    pil_pc_serial_close(&serial);
     return 1;
 }
 
@@ -416,8 +416,8 @@ static int test_partial_read(void)
     static const uint8_t source[] = {9u, 8u, 7u, 6u, 5u};
     uint8_t received[sizeof(source)] = {0u};
     fake_serial_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_serial_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_serial_error_t error;
 
     initialize_fake(&fake);
     memcpy(fake.read_source, source, sizeof(source));
@@ -429,16 +429,16 @@ static int test_partial_read(void)
     fake.read_advance_ms = 1u;
     if (!check(open_and_configure(&fake, &serial, &error),
             "partial read setup")) return 0;
-    if (!check(c2837x_pc_serial_recv_exact(&serial, received, sizeof(received),
+    if (!check(pil_pc_serial_recv_exact(&serial, received, sizeof(received),
             20u, &error) == 0, "partial read completes")) return 0;
     if (!check(memcmp(received, source, sizeof(source)) == 0 &&
             serial.last_transfer_count == sizeof(source) &&
-            c2837x_pc_serial_is_valid(&serial),
+            pil_pc_serial_is_valid(&serial),
             "read-exact preserves all partial progress")) return 0;
     if (!check(fake.read_request_count == 3u && fake.read_requests[0] == 5u &&
             fake.read_requests[1] == 4u && fake.read_requests[2] == 2u,
             "read requests contain only remaining bytes")) return 0;
-    c2837x_pc_serial_close(&serial);
+    pil_pc_serial_close(&serial);
     return 1;
 }
 
@@ -447,8 +447,8 @@ static int test_absolute_deadline(void)
     static const uint8_t source[] = {0xa1u, 0xb2u, 0xc3u, 0xd4u};
     uint8_t received[sizeof(source)] = {0u};
     fake_serial_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_serial_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_serial_error_t error;
     uint32_t operation_timeout_count;
     uint32_t index;
 
@@ -464,11 +464,11 @@ static int test_absolute_deadline(void)
     if (!check(open_and_configure(&fake, &serial, &error),
             "deadline setup")) return 0;
     operation_timeout_count = fake.timeout_count;
-    if (!check(c2837x_pc_serial_recv_exact(&serial, received, sizeof(received),
+    if (!check(pil_pc_serial_recv_exact(&serial, received, sizeof(received),
             10u, &error) == -1, "deadline expires")) return 0;
-    if (!check(error.kind == C2837X_PC_SERIAL_ERROR_TIMEOUT &&
+    if (!check(error.kind == PIL_PC_SERIAL_ERROR_TIMEOUT &&
             error.transferred_bytes == 3u && serial.last_transfer_count == 3u &&
-            !c2837x_pc_serial_is_valid(&serial),
+            !pil_pc_serial_is_valid(&serial),
             "timeout preserves partial count and closes")) return 0;
     if (!check(fake.timeout_count >= operation_timeout_count + 3u,
             "deadline installs bounded timeout for each partial call")) return 0;
@@ -488,8 +488,8 @@ static int test_absolute_deadline(void)
 static int test_error_propagation(void)
 {
     fake_serial_t fake;
-    c2837x_pc_serial_t serial;
-    c2837x_pc_serial_error_t error;
+    pil_pc_serial_t serial;
+    pil_pc_serial_error_t error;
     static const uint8_t byte = 0x5au;
     uint8_t received_byte = 0u;
 
@@ -498,17 +498,17 @@ static int test_error_propagation(void)
     fake.open_os_error = 1234u;
     if (!check(initialize_serial(&fake, &serial, &error) == 0,
             "open error setup")) return 0;
-    if (!check(c2837x_pc_serial_open(&serial, 5u, &error) == -1 &&
-            error.kind == C2837X_PC_SERIAL_ERROR_OS && error.os_error == 1234u &&
-            serial.last_os_error == 1234u && !c2837x_pc_serial_is_valid(&serial),
+    if (!check(pil_pc_serial_open(&serial, 5u, &error) == -1 &&
+            error.kind == PIL_PC_SERIAL_ERROR_OS && error.os_error == 1234u &&
+            serial.last_os_error == 1234u && !pil_pc_serial_is_valid(&serial),
             "open preserves numeric OS error")) return 0;
 
     initialize_fake(&fake);
     fake.set_dcb_success = 0;
     fake.configure_os_error = 2345u;
     if (!check(initialize_serial(&fake, &serial, &error) == 0 &&
-            c2837x_pc_serial_open(&serial, 5u, &error) == 0 &&
-            c2837x_pc_serial_configure(&serial, 57600u, &error) == -1 &&
+            pil_pc_serial_open(&serial, 5u, &error) == 0 &&
+            pil_pc_serial_configure(&serial, 57600u, &error) == -1 &&
             error.os_error == 2345u && serial.last_os_error == 2345u,
             "configure preserves numeric OS error")) return 0;
 
@@ -516,9 +516,9 @@ static int test_error_propagation(void)
     fake.write_success = 0;
     fake.write_os_error = 3456u;
     if (!check(initialize_serial(&fake, &serial, &error) == 0 &&
-            c2837x_pc_serial_open(&serial, 5u, &error) == 0 &&
-            c2837x_pc_serial_configure(&serial, 57600u, &error) == 0 &&
-            c2837x_pc_serial_send_all(&serial, &byte, 1u, 20u, &error) == -1 &&
+            pil_pc_serial_open(&serial, 5u, &error) == 0 &&
+            pil_pc_serial_configure(&serial, 57600u, &error) == 0 &&
+            pil_pc_serial_send_all(&serial, &byte, 1u, 20u, &error) == -1 &&
             error.os_error == 3456u && serial.last_os_error == 3456u,
             "write preserves numeric OS error")) return 0;
 
@@ -526,9 +526,9 @@ static int test_error_propagation(void)
     fake.read_success = 0;
     fake.read_os_error = 4567u;
     if (!check(initialize_serial(&fake, &serial, &error) == 0 &&
-            c2837x_pc_serial_open(&serial, 5u, &error) == 0 &&
-            c2837x_pc_serial_configure(&serial, 57600u, &error) == 0 &&
-            c2837x_pc_serial_recv_exact(&serial, &received_byte, 1u, 20u,
+            pil_pc_serial_open(&serial, 5u, &error) == 0 &&
+            pil_pc_serial_configure(&serial, 57600u, &error) == 0 &&
+            pil_pc_serial_recv_exact(&serial, &received_byte, 1u, 20u,
                 &error) == -1 && error.os_error == 4567u &&
             serial.last_os_error == 4567u,
             "read preserves numeric OS error")) return 0;
@@ -538,7 +538,7 @@ static int test_error_propagation(void)
 static int test_system_error_text(void)
 {
     char buffer[128];
-    int status = c2837x_pc_serial_get_system_error_text(2u, buffer,
+    int status = pil_pc_serial_get_system_error_text(2u, buffer,
         sizeof(buffer));
 #ifdef _WIN32
     return check(status == 0 && buffer[0] != '\0',

@@ -3,22 +3,22 @@
  * Manual changes will be overwritten.
  */
 
-#define C2837X_BLOCK_@MACRO@_USE_USER_CONFIG
-#include "c2837x_block_config_internal.h"
+#define PIL_@MACRO@_USE_USER_CONFIG
+#include "pil_config_internal.h"
 #include "@NAME@_config.h"
 
-#include "c2837x_block_platform.h"
+#include "pil_platform.h"
 #include "@NAME@_algorithm.h"
 #include <string.h>
 @INCLUDES@
-extern Uint16 c2837x_block_@NAME@_rx_frame_words[@MACRO@_RX_FRAME_WORDS];
-extern Uint16 c2837x_block_@NAME@_tx_frame_words[@MACRO@_TX_FRAME_WORDS];
+extern Uint16 pil_@NAME@_rx_frame_words[@MACRO@_RX_FRAME_WORDS];
+extern Uint16 pil_@NAME@_tx_frame_words[@MACRO@_TX_FRAME_WORDS];
 
-extern @TYPED@_InputData c2837x_block_@NAME@_input_object;
-extern @TYPED@_OutputData c2837x_block_@NAME@_output_object;
+extern @TYPED@_InputData pil_@NAME@_input_object;
+extern @TYPED@_OutputData pil_@NAME@_output_object;
 
 @DECLARATIONS@
-static void c2837x_block_@NAME@_reset_io(
+static void pil_@NAME@_reset_io(
     void *context,
     void *input_object,
     void *output_object)
@@ -28,17 +28,17 @@ static void c2837x_block_@NAME@_reset_io(
     memset(output_object, 0, sizeof(@TYPED@_OutputData));
 }
 
-static int16 c2837x_block_@NAME@_on_start(
+static int16 pil_@NAME@_on_start(
     void *context)
 {
     (void)context;
     return @TYPED@_OnStart();
 }
 
-extern void c2837x_block_@NAME@_decode_input(
+extern void pil_@NAME@_decode_input(
     void *input_object, const Uint16 *user_data_words);
 
-static int16 c2837x_block_@NAME@_on_step(
+static int16 pil_@NAME@_on_step(
     void *context,
     const void *input_object,
     void *output_object)
@@ -49,29 +49,29 @@ static int16 c2837x_block_@NAME@_on_step(
         (@TYPED@_OutputData *)output_object);
 }
 
-extern void c2837x_block_@NAME@_encode_output(
+extern void pil_@NAME@_encode_output(
     const void *output_object, Uint16 *user_data_words);
 
-static void c2837x_block_@NAME@_on_stop(
+static void pil_@NAME@_on_stop(
     void *context)
 {
     (void)context;
     @TYPED@_OnStop();
 }
 
-static const C2837xBlock_AlgorithmAdapter
-    c2837x_block_@NAME@_algorithm_adapter =
+static const Pil_AlgorithmAdapter
+    pil_@NAME@_algorithm_adapter =
 {
-    c2837x_block_@NAME@_reset_io,
-    c2837x_block_@NAME@_on_start,
-    c2837x_block_@NAME@_decode_input,
-    c2837x_block_@NAME@_on_step,
-    c2837x_block_@NAME@_encode_output,
-    c2837x_block_@NAME@_on_stop
+    pil_@NAME@_reset_io,
+    pil_@NAME@_on_start,
+    pil_@NAME@_decode_input,
+    pil_@NAME@_on_step,
+    pil_@NAME@_encode_output,
+    pil_@NAME@_on_stop
 };
 
-const C2837xBlock_Config
-    c2837x_block_@NAME@_config =
+const Pil_Config
+    pil_@NAME@_config =
 {
     /* iodevice_ops */
     @OPS@,
@@ -80,19 +80,19 @@ const C2837xBlock_Config
     @CHANNEL@,
 
     /* rx */
-    c2837x_block_@NAME@_rx_frame_words,
+    pil_@NAME@_rx_frame_words,
     (Uint32)@MACRO@_RX_FRAME_OCTETS,
 
     /* tx */
-    c2837x_block_@NAME@_tx_frame_words,
+    pil_@NAME@_tx_frame_words,
     (Uint32)@MACRO@_TX_FRAME_OCTETS,
 
     /* typed objects */
-    &c2837x_block_@NAME@_input_object,
-    &c2837x_block_@NAME@_output_object,
+    &pil_@NAME@_input_object,
+    &pil_@NAME@_output_object,
 
     /* algorithm */
-    &c2837x_block_@NAME@_algorithm_adapter,
+    &pil_@NAME@_algorithm_adapter,
     (void *)0,
 
     /* protocol/interface */
@@ -103,7 +103,7 @@ const C2837xBlock_Config
     @MACRO@_MAX_PAYLOAD_OCTETS,
 
     /* clock/timeouts */
-    c2837x_block_time_us,
+    pil_time_us,
     @MACRO@_INTERACTION_TIMEOUT_US,
     @MACRO@_TRANSFER_TIMEOUT_US
 };

@@ -1,4 +1,5 @@
-use crate::model::Serial;
+use super::DEFAULT_TRANSFER_TIMEOUT_MS;
+use crate::{interface::InterfaceReport, model::Serial};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -34,6 +35,21 @@ pub fn baud(requested: u32) -> Result<BaudReport, String> {
         actual_baud,
         signed_error_baud: actual_baud - requested,
         signed_relative_error_ratio: (actual_baud - requested) / requested,
+    })
+}
+
+pub(super) fn timeout_warning(requested: u32, layout: &InterfaceReport) -> Option<String> {
+    if !SCI_BAUDS.contains(&requested) {
+        return None;
+    }
+    // 8N1 uses ten bits per octet. Each direction has its own transmitter and deadline.
+    let wire_ms = |octets: u32, rate: f64| f64::from(octets) * 10.0 * 1000.0 / rate;
+    let input_ms = wire_ms(layout.rx_frame_octets, f64::from(requested));
+    let output_ms = wire_ms(layout.tx_frame_octets, baud(requested).ok()?.actual_baud);
+    (input_ms.max(output_ms) > f64::from(DEFAULT_TRANSFER_TIMEOUT_MS)).then(|| {
+        format!(
+            "SCI 输入帧约 {input_ms:.1} ms，输出帧约 {output_ms:.1} ms，默认超时 {DEFAULT_TRANSFER_TIMEOUT_MS} ms。请提高波特率或延长超时。"
+        )
     })
 }
 
@@ -168,8 +184,8 @@ pub fn describe(serial: &Serial) -> Result<SciDescriptor, Vec<(&'static str, Str
         errors.push(("ctrl_gpio", "请选择可用控制引脚或无。".into()));
     }
     let pin_type = |value: &str| match value {
-        "Standard" => Some("C2837X_BLOCK_SCI_PIN_STANDARD"),
-        "Pull-up" => Some("C2837X_BLOCK_SCI_PIN_PULLUP"),
+        "Standard" => Some("F28377D_SCI_PIN_STANDARD"),
+        "Pull-up" => Some("F28377D_SCI_PIN_PULLUP"),
         _ => None,
     };
     for (key, value) in [
@@ -182,16 +198,16 @@ pub fn describe(serial: &Serial) -> Result<SciDescriptor, Vec<(&'static str, Str
         }
     }
     let qualification = match serial.rx_qualification.as_str() {
-        "Sync" => Some("C2837X_BLOCK_SCI_QUALIFICATION_SYNC"),
-        "Async" => Some("C2837X_BLOCK_SCI_QUALIFICATION_ASYNC"),
+        "Sync" => Some("F28377D_SCI_QUALIFICATION_SYNC"),
+        "Async" => Some("F28377D_SCI_QUALIFICATION_ASYNC"),
         _ => {
             errors.push(("rx_qualification", "RX 采样方式须为 Sync 或 Async。".into()));
             None
         }
     };
     let polarity = match serial.ctrl_tx_active_level.as_str() {
-        "Low" => Some("C2837X_BLOCK_SCI_CTRL_TX_ACTIVE_LOW"),
-        "High" => Some("C2837X_BLOCK_SCI_CTRL_TX_ACTIVE_HIGH"),
+        "Low" => Some("F28377D_SCI_CTRL_TX_ACTIVE_LOW"),
+        "High" => Some("F28377D_SCI_CTRL_TX_ACTIVE_HIGH"),
         _ => {
             errors.push(("ctrl_level", "发送有效电平须为 Low 或 High。".into()));
             None
@@ -203,10 +219,10 @@ pub fn describe(serial: &Serial) -> Result<SciDescriptor, Vec<(&'static str, Str
     let rx = rx.unwrap();
     let tx = tx.unwrap();
     let module_enum = match serial.module.as_str() {
-        "SCI-A" => "C2837X_BLOCK_SCI_MODULE_A",
-        "SCI-B" => "C2837X_BLOCK_SCI_MODULE_B",
-        "SCI-C" => "C2837X_BLOCK_SCI_MODULE_C",
-        _ => "C2837X_BLOCK_SCI_MODULE_D",
+        "SCI-A" => "F28377D_SCI_MODULE_A",
+        "SCI-B" => "F28377D_SCI_MODULE_B",
+        "SCI-C" => "F28377D_SCI_MODULE_C",
+        _ => "F28377D_SCI_MODULE_D",
     };
     Ok(SciDescriptor {
         module_enum,

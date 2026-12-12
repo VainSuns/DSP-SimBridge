@@ -31,9 +31,9 @@ int c6655_emac_rearm(void)
 int c6655_emac_wait_register(volatile Uint32 *reg, Uint32 mask,
                              Uint32 expected, Uint32 timeout_us)
 {
-    Uint32 started = c2837x_block_time_us();
+    Uint32 started = pil_time_us();
     while ((*reg & mask) != expected) {
-        if (c2837x_block_time_us() - started >= timeout_us)
+        if (pil_time_us() - started >= timeout_us)
             return -1;
     }
     return 0;

@@ -3,7 +3,8 @@
 int c6655_ndk_wait(void *context, C6655IoWaitItem *items, Uint16 count, Uint32 wait_us)
 {
     C6655NdkWait *wait = (C6655NdkWait *)context;
-    Uint32 now = wait->time_us();
+    Uint32 now = 0;
+    int have_time = 0;
     Uint16 i;
     int ready = 0, result;
     INT32 timeout;
@@ -15,13 +16,18 @@ int c6655_ndk_wait(void *context, C6655IoWaitItem *items, Uint16 count, Uint32 w
         items[i].result = 0;
         poll->fd = INVALID_SOCKET;
         poll->eventsRequested = poll->eventsDetected = 0;
-        if (channel->retry_pending) {
-            channel->retry_pending = 0;
-            retry->active = 1;
-            retry->start_us = now;
-        }
-        if (retry->active) {
-            Uint32 elapsed = now - retry->start_us;
+        if (channel->retry_pending || retry->active) {
+            Uint32 elapsed;
+            if (!have_time) {
+                now = wait->time_us();
+                have_time = 1;
+            }
+            if (channel->retry_pending) {
+                channel->retry_pending = 0;
+                retry->active = 1;
+                retry->start_us = now;
+            }
+            elapsed = now - retry->start_us;
             if (elapsed < 100000u) {
                 Uint32 remaining = 100000u - elapsed;
                 if (remaining < wait_us) wait_us = remaining;
@@ -49,7 +55,7 @@ int c6655_ndk_wait(void *context, C6655IoWaitItem *items, Uint16 count, Uint32 w
     for (i = 0; i < wait->count; ++i) {
         if (!wait->poll[i].eventsRequested) continue;
         if (wait->poll[i].eventsDetected & POLLNVAL) {
-            wait->channels[i]->faulted = 1;
+            c6655_ndk_udp_invalidate(wait->channels[i]);
             items[i].result = C6655_WAIT_ERROR;
         } else if (wait->poll[i].eventsDetected & POLLIN)
             items[i].result = C6655_WAIT_READY;
@@ -60,6 +66,7 @@ void c6655_ndk_wait_reset(C6655NdkWait *wait)
 {
     Uint16 i;
     for (i = 0; i < wait->count; ++i) {
+        wait->channels[i]->retry_pending = 0;
         wait->retry[i].active = 0;
         wait->poll[i].fd = INVALID_SOCKET;
         wait->poll[i].eventsRequested = wait->poll[i].eventsDetected = 0;

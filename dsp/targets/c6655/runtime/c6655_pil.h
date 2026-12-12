@@ -1,12 +1,12 @@
 #ifndef C6655_PIL_H
 #define C6655_PIL_H
-#include "c2837x_block.h"
+#include "pil.h"
 #include "c6655_io_wait.h"
 typedef struct {
     Uint32 start_us, delay_us;
 } C6655PilRetry;
 typedef struct {
-    C2837xBlock **instances;
+    Pil **instances;
     C6655IoWaitItem *items;
     C6655PilRetry *retry;
     Uint16 count;
