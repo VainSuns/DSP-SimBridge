@@ -4,10 +4,10 @@ use crate::{
     output::{Action, Candidate, CommitReport, Outcome, Preview, PreviewFile},
 };
 use egui::{
-    Align, ComboBox, CursorIcon, Frame, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
-    Ui, UiBuilder, vec2,
+    Align, ComboBox, CursorIcon, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
+    UiBuilder, vec2,
 };
-use simbridge_ui::{table, theme, widgets};
+use simbridge_ui::{code_viewer, table, theme, widgets};
 use std::path::Path;
 
 pub fn show(
@@ -334,26 +334,26 @@ fn detail(
         .truncate(),
     )
     .on_hover_text(file.candidate.path.display().to_string());
-    Frame::NONE
-        .fill(theme::TOOLBAR)
-        .stroke(egui::Stroke::new(1., theme::DIVIDER))
-        .corner_radius(4)
-        .inner_margin(10)
-        .show(ui, |ui| {
-            ScrollArea::both()
-                .id_salt(("candidate-content", &file.candidate.path))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(String::from_utf8_lossy(&file.candidate.bytes))
-                                .monospace(),
-                        )
-                        .wrap_mode(egui::TextWrapMode::Extend)
-                        .selectable(true),
-                    );
-                });
-        });
+    code_viewer::show(
+        ui,
+        ("candidate-content", &file.candidate.path),
+        &String::from_utf8_lossy(&file.candidate.bytes),
+        preview_language(path),
+    );
+}
+
+fn preview_language(path: &Path) -> &str {
+    let extension = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    match extension {
+        "h" | "H" | "c" | "C" => "C",
+        // XDC configuration uses JavaScript. Generated .m files are never Objective-C.
+        "cfg" if path.ends_with("c6655.cfg") => "JavaScript",
+        "m" => "MATLAB",
+        _ => extension,
+    }
 }
 
 fn show_report(ui: &mut Ui, report: &CommitReport) {

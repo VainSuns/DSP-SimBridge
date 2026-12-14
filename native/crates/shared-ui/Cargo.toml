@@ -6,6 +6,8 @@ publish = false
 
 [dependencies]
 egui.workspace = true
+egui_extras.workspace = true
+syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
