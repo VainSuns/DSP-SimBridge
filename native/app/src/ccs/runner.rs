@@ -1,0 +1,389 @@
+use super::*;
+use crate::{
+    generation,
+    model::{Id, TargetKind},
+    output::{Action, Preview},
+};
+use sha2::{Digest, Sha256};
+use std::{
+    io::{BufRead, BufReader},
+    process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Sender},
+    },
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    Generate,
+    Build,
+    Rebuild,
+    Clean,
+    Both,
+    Reset,
+}
+pub enum Event {
+    Started(PathBuf),
+    Line(String),
+    Review(Box<Preview>, Sender<Option<Box<Preview>>>),
+    Result(Id, Result<String, String>, Duration, PathBuf),
+}
+pub struct Job {
+    pub tx: Sender<Event>,
+    pub stop: Arc<AtomicBool>,
+    pub release: bool,
+    pub mode: Mode,
+    pub home: PathBuf,
+}
+fn io(e: std::io::Error) -> String {
+    e.to_string()
+}
+fn hash(s: &str) -> String {
+    format!("{:x}", Sha256::digest(s.as_bytes()))[..16].into()
+}
+impl Job {
+    fn line(&self, s: impl Into<String>) {
+        let _ = self.tx.send(Event::Line(s.into()));
+    }
+    fn check(&self) -> Result<(), String> {
+        if self.stop.load(Ordering::Relaxed) {
+            Err("已停止".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn generate(&self, p: &Project, id: Id) -> Result<(), String> {
+        let mut review = Box::new(generation::target_preview(p, id)?);
+        if !review.adoption().is_empty()
+            || !review.unknown().is_empty()
+            || review.files.iter().any(|f| f.action == Action::Decide)
+        {
+            let (tx, rx) = mpsc::channel();
+            self.tx
+                .send(Event::Review(review, tx))
+                .map_err(|_| "界面已关闭")?;
+            loop {
+                self.check()?;
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(Some(answer)) => {
+                        review = answer;
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    _ => return Err("已取消本目标生成".into()),
+                }
+            }
+        }
+        self.check()?;
+        let report = generation::target_commit(p, id, &review)?;
+        if !report.success {
+            return Err(report
+                .files
+                .iter()
+                .filter(|f| !f.message.is_empty())
+                .map(|f| f.message.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"));
+        }
+        self.line(format!("目标 {id} 已核对 {} 个文件", report.files.len()));
+        Ok(())
+    }
+    fn ccs(&self, e: &Environment, ws: &Path, app: &str, args: &[&str]) -> Result<(), String> {
+        self.check()?;
+        let eclipse = e.ccs.join("ccs/eclipse");
+        let mut cmd = Command::new(eclipse.join("eclipsec.exe"));
+        cmd.current_dir(&eclipse)
+            .env("XDCTOOLS_JAVA_HOME", eclipse.join("jre"))
+            .args(["-noSplash", "-data"])
+            .arg(ws)
+            .arg("-application")
+            .arg(format!("com.ti.ccstudio.apps.{app}"))
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let mut child = cmd.spawn().map_err(io)?;
+        let streams: [Box<dyn std::io::Read + Send>; 2] = [
+            Box::new(child.stdout.take().unwrap()),
+            Box::new(child.stderr.take().unwrap()),
+        ];
+        let readers = streams.map(|stream| {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                for b in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
+                    let line = String::from_utf8_lossy(&b).trim_end().to_string();
+                    if tx.send(Event::Line(line)).is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+        let status = loop {
+            if let Some(exit) = child.try_wait().map_err(io)? {
+                break exit;
+            }
+            if self.stop.load(Ordering::Relaxed) {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let _ = Command::new("taskkill.exe")
+                        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                        .creation_flags(0x08000000)
+                        .status();
+                }
+                let _ = child.kill();
+                break child.wait().map_err(io)?;
+            }
+            std::thread::sleep(Duration::from_millis(120));
+        };
+        for t in readers {
+            let _ = t.join();
+        }
+        self.check()?;
+        if !status.success() {
+            return Err(format!("CCS {app} 失败 ({status})"));
+        }
+        Ok(())
+    }
+    fn target(&self, p: &Project, id: Id, root: &Path) -> Result<String, String> {
+        let t = p.target(id).ok_or("找不到目标")?;
+        let gen_files = matches!(self.mode, Mode::Generate | Mode::Both);
+        let supported = t.kind == TargetKind::C6655 && t.ccs.enabled;
+        if !supported && !gen_files {
+            return Ok("跳过 · 未启用 CCS 或平台暂不支持".into());
+        }
+        if !root.is_absolute() {
+            return Err("请先设置 DSP 输出目录。".into());
+        }
+        crate::output::validate_path(root)?;
+        let locks = self.home.join("locks");
+        fs::create_dir_all(&locks).map_err(io)?;
+        let lock = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(locks.join(hash(&crate::output::path_key(root))))
+            .map_err(io)?;
+        lock.try_lock().map_err(|_| "此目标正在构建")?;
+        if gen_files {
+            if supported {
+                resolve(&t.ccs)?;
+            }
+            self.generate(p, id)?;
+            if !supported {
+                return Ok("已生成源码 · 跳过 CCS".into());
+            }
+            if self.mode == Mode::Generate {
+                return Ok("已生成工程".into());
+            }
+        }
+        let e = resolve(&t.ccs)?;
+        let name = name(p, t)?;
+        for f in [".project", ".ccsproject", ".cproject", "Debug", "Release"] {
+            crate::output::validate_path(&root.join(f))?;
+        }
+        let project = fs::read_to_string(root.join(".project")).map_err(io)?;
+        if !project.contains(&format!("<name>{name}</name>")) {
+            return Err("当前工程名称与 .project 不一致，请先生成工程。".into());
+        }
+        let xml = fs::read_to_string(root.join(".cproject")).map_err(io)?;
+        let sdk = e
+            .sdk
+            .to_string_lossy()
+            .replace('\\', "/")
+            .replace('&', "&amp;");
+        if !xml.contains(&format!(
+            "{}/pdk_c665x_2_0_16/packages",
+            sdk.trim_end_matches('/')
+        )) {
+            return Err("工程与 SDK 路径不匹配，请先更新工程配置。".into());
+        }
+        let base = self
+            .home
+            .join("workspaces")
+            .join(hash(&p.project_id))
+            .join(id.to_string())
+            .join(hash(&e.id));
+        fs::create_dir_all(&base).map_err(io)?;
+        let marker = base.join("generation");
+        if self.mode == Mode::Reset {
+            fs::write(&marker, uuid::Uuid::new_v4().to_string()).map_err(io)?;
+        }
+        let key = format!(
+            "{}|{}|{}|{}|{}",
+            root.display(),
+            name,
+            e.ccs.display(),
+            sdk,
+            fs::read_to_string(marker).unwrap_or_default()
+        );
+        let ws = base.join(hash(&key));
+        fs::create_dir_all(&ws).map_err(io)?;
+        if !ws
+            .join(".metadata/.plugins/org.eclipse.core.resources/.projects")
+            .join(&name)
+            .is_dir()
+        {
+            self.line(format!("导入 {name}"));
+            self.ccs(
+                &e,
+                &ws,
+                "importProject",
+                &["-ccs.location", root.to_str().ok_or("路径无效")?],
+            )?;
+        }
+        if self.mode == Mode::Reset {
+            return Ok("工作空间已重建".into());
+        }
+        let config = if self.release { "Release" } else { "Debug" };
+        let kind = match self.mode {
+            Mode::Clean => "clean",
+            Mode::Rebuild => "full",
+            _ => "incremental",
+        };
+        self.line(format!("{name} · {config} · {kind}"));
+        self.ccs(
+            &e,
+            &ws,
+            "buildProject",
+            &[
+                "-ccs.projects",
+                &name,
+                "-ccs.configuration",
+                config,
+                "-ccs.buildType",
+                kind,
+            ],
+        )?;
+        let out = root.join(config).join(format!("{name}.out"));
+        if self.mode == Mode::Clean {
+            return if out.exists() {
+                Err("清理后仍存在输出文件".into())
+            } else {
+                Ok("已清理".into())
+            };
+        }
+        if !out.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+            return Err("CCS 未生成有效的 .out 文件".into());
+        }
+        Ok(out.display().to_string())
+    }
+    pub fn run(&self, p: &Project, ids: &[Id]) {
+        for &id in ids {
+            if self.check().is_err() {
+                break;
+            }
+            let start = Instant::now();
+            let root = Path::new(&p.dsp_output).join(format!("target_{id}"));
+            let _ = self.tx.send(Event::Started(root.join(if self.release {
+                "Release"
+            } else {
+                "Debug"
+            })));
+            self.line(format!("──── Target {id} · {:?} ────", self.mode));
+            let result = self.target(p, id, &root);
+            let _ = self
+                .tx
+                .send(Event::Result(id, result, start.elapsed(), root));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn continues_after_failure_and_honors_stop() {
+        let home = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let job = Job {
+            tx,
+            stop: Default::default(),
+            release: false,
+            mode: Mode::Build,
+            home: home.path().to_owned(),
+        };
+        let p = crate::demo::project();
+        job.run(&p, &[2, 1]);
+        let results = rx
+            .try_iter()
+            .filter_map(|e| {
+                if let Event::Result(id, r, ..) = e {
+                    Some((id, r.is_ok()))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(results, [(2, false), (1, true)]);
+        job.stop.store(true, Ordering::Relaxed);
+        job.run(&p, &[1]);
+        assert!(rx.try_recv().is_err());
+    }
+    #[test]
+    #[ignore = "requires CCS 9.3 and Processor SDK C665x"]
+    fn ccs_smoke() {
+        let tmp = tempfile::Builder::new()
+            .prefix("pil_ccs_")
+            .tempdir()
+            .unwrap()
+            .keep();
+        println!("Root {}", tmp.display());
+        let mut p = crate::demo::project();
+        p.dsp_output = tmp.join("dsp").display().to_string();
+        p.sfun_output = String::new();
+        let (tx, rx) = mpsc::channel();
+        let mut job = Job {
+            tx,
+            stop: Default::default(),
+            release: false,
+            mode: Mode::Both,
+            home: tmp.join("data"),
+        };
+        for (release, mode) in [
+            (false, Mode::Both),
+            (false, Mode::Build),
+            (false, Mode::Clean),
+            (false, Mode::Rebuild),
+            (true, Mode::Rebuild),
+        ] {
+            job.release = release;
+            job.mode = mode;
+            let result = job.target(&p, 2, &tmp.join("dsp/target_2"));
+            if mode == Mode::Both {
+                let review = generation::target_preview(&p, 2).unwrap();
+                assert!(review.unknown().is_empty(), "{:?}", review.unknown());
+                assert!(!review.files.iter().any(|f| f.action == Action::Decide));
+                assert!(generation::target_commit(&p, 2, &review).unwrap().success);
+            }
+            if mode == Mode::Rebuild && result.is_ok() {
+                let dir = tmp
+                    .join("dsp/target_2")
+                    .join(if release { "Release" } else { "Debug" });
+                let command = fs::read_to_string(dir.join("configPkg/linker.cmd")).unwrap();
+                let options = fs::read_to_string(dir.join("configPkg/compiler.opt")).unwrap();
+                for version in ["bios_6_76_03_01", "ndk_3_61_01_01", "pdk_c665x_2_0_16"] {
+                    assert!(options.contains(version))
+                }
+                assert!(!command.contains("bios_mcsdk") && !options.contains("bios_mcsdk"));
+                assert!(command.contains("ndk_3_61_01_01") && command.contains("pdk_c665x_2_0_16"));
+            }
+            for e in rx.try_iter() {
+                if let Event::Line(s) = e {
+                    println!("{s}")
+                }
+            }
+            println!("{result:?}");
+            assert!(result.is_ok())
+        }
+    }
+}

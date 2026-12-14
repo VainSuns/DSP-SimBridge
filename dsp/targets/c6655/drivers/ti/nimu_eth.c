@@ -43,7 +43,15 @@
 
 #include "pil_ti_driver_config.h"
 #include <xdc/std.h>
-#include <ti/transport/ndk/nimu/inc/nimu_eth.h>
+#include <stdio.h>
+#include <ti/platform/platform.h>
+#include <ti/osal/CacheP.h>
+#include <ti/sysbios/family/c64p/Hwi.h>
+#include <xdc/runtime/Error.h>
+
+static void emac_interrupt(UArg rx);
+static int install_interrupts(void);
+#include <ti/transport/ndk/nimu/src/v0/nimu_eth.h>
 #include "platform/c6655_emac_lifecycle.h"
 #include "platform/c6655_platform.h"
 
@@ -105,6 +113,7 @@ EmacStart
     /* Get the pointer to the private data */
     ptr_pvt_data = (EMAC_DATA *)ptr_net_device->pvt_data;
 
+    memset(&open_cfg, 0, sizeof(open_cfg));
     /* Set the emac_open configuration */
     if (coreNum ==0)
     {
@@ -221,8 +230,8 @@ EmacSendPkt
 {
     PBM_Handle hPkt;
     EMAC_DRV_ERR_E emac_send_status;
-    register UINT8*     buffer;
-    register uint       length;
+    register uint8_t*     buffer;
+    register unsigned int       length;
     EMAC_PKT_DESC_T     pkt_desc;
 
     /* Checking for any queued packets to be transmitted */
@@ -247,8 +256,8 @@ EmacSendPkt
     length = PBM_getBufferLen(hPkt);
 
     /* Clean the cache for external addesses */
-    if( ((UINT32)buffer & EMAC_EXTMEM) || ((UINT32)buffer & EMAC_MSMCMEM) )
-        OEMCacheClean( (void *)buffer, length );
+    if( ((uint32_t)buffer & EMAC_EXTMEM) || ((uint32_t)buffer & EMAC_MSMCMEM) )
+        CacheP_wbInv( (void *)buffer, length );
 
     pkt_desc.AppPrivate  = (Uint32)hPkt;
     pkt_desc.pPrev       = NULL;
@@ -314,7 +323,7 @@ emac_display_linkstatus
  *  @retval
  *      void
  */
-static void EmacPoll (NETIF_DEVICE* ptr_net_device, uint timer_tick)
+static void EmacPoll (NETIF_DEVICE* ptr_net_device, unsigned int timer_tick)
 {
 	return;
 
@@ -476,12 +485,12 @@ static void EmacPktService (NETIF_DEVICE* ptr_net_device)
  *  @retval
  *      Error   -   <0
  */
-static int Emacioctl (NETIF_DEVICE* ptr_net_device, uint cmd, void* pBuf, uint size)
+static int Emacioctl (NETIF_DEVICE* ptr_net_device, unsigned int cmd, void* pBuf, unsigned int size)
 {
     EMAC_DATA*  ptr_pvt_data;
     int                 count = 0;
-    UINT8*              mac_address_add_del = (UINT8 *)pBuf;
-    UINT16              index;
+    uint8_t*              mac_address_add_del = (uint8_t *)pBuf;
+    uint16_t              index;
     EMAC_CONFIG_INFO_T  emac_cfg;
 
     /* Get the pointer to the private data */
@@ -494,13 +503,13 @@ static int Emacioctl (NETIF_DEVICE* ptr_net_device, uint cmd, void* pBuf, uint s
         {
             /* Validate the arguments. */
             if ((pBuf == NULL) || (size != 6))
-                return -EINVAL;
+                return -NDK_EINVAL;
 
             /* We need to add an address to the NIMU Network Interface Object's multicast
              * list. Check for duplicate addresses. */
             while (count < ptr_pvt_data->pdi.MCastCnt)
             {
-                UINT8* mac_address_list = (UINT8 *)&ptr_pvt_data->pdi.bMCast[count*6];
+                uint8_t* mac_address_list = (uint8_t *)&ptr_pvt_data->pdi.bMCast[count*6];
 
                 /* Match the MAC Addresses  */
                 for (index=0; index<6; index++)
@@ -528,7 +537,7 @@ static int Emacioctl (NETIF_DEVICE* ptr_net_device, uint cmd, void* pBuf, uint s
              * in which the multicast address can be added. But before we do so check if
              * we dont exceed the upper limit? */
             if (count >= PKT_MAX_MCAST)
-                return -ENOMEM;
+                return -NDK_ENOMEM;
 
             /* Add the multicast address to the end of the list. */
             mmCopy (&ptr_pvt_data->pdi.bMCast[count*6], mac_address_add_del, 6);
@@ -548,13 +557,13 @@ static int Emacioctl (NETIF_DEVICE* ptr_net_device, uint cmd, void* pBuf, uint s
         {
             /* Validate the arguments. */
             if ((pBuf == NULL) || (size != 6))
-                return -EINVAL;
+                return -NDK_EINVAL;
 
             /* We need to delete an address from the NIMU Network Interface Object's multicast
              * list. First cycle through and make sure the entry exists. */
             while (count < ptr_pvt_data->pdi.MCastCnt)
             {
-                UINT8* mac_address_list = (UINT8 *)&ptr_pvt_data->pdi.bMCast[count*6];
+                uint8_t* mac_address_list = (uint8_t *)&ptr_pvt_data->pdi.bMCast[count*6];
 
                 /* Match the MAC Addresses  */
                 for ( index=0; index<6; index++)
@@ -578,7 +587,7 @@ static int Emacioctl (NETIF_DEVICE* ptr_net_device, uint cmd, void* pBuf, uint s
 
             /* Did we find a match or not? If not then report the error back */
             if (count == ptr_pvt_data->pdi.MCastCnt)
-                return -EINVAL;
+                return -NDK_EINVAL;
 
             /* At this time 'count' points to the entry being deleted. We now need to copy all
              * the entries after the 'del' entry back one space in the multicast array. */
@@ -692,6 +701,13 @@ static int EMACInit_Core (STKEVENT_Handle hEvent)
     ptr_device->ioctl       = Emacioctl;
     ptr_device->add_header  = NIMUAddEthernetHeader;
 
+    /* Reserve disabled vectors before starting DMA. network_open arms them. */
+    if (install_interrupts() < 0) {
+        mmFree(ptr_pvt_data);
+        mmFree(ptr_device);
+        return c6655_startup_failure(-1);
+    }
+
     /* Register the device with NIMU */
     if (NIMURegister (ptr_device) < 0)
     {
@@ -704,8 +720,6 @@ static int EMACInit_Core (STKEVENT_Handle hEvent)
     }
 
     pPDI[NIMU_PORT_NUM_USED] = &ptr_pvt_data->pdi;
-    /* NDK Interrupt_add can enable the RX vector as soon as it creates it. */
-    Emac_interrupt_init(NIMU_PORT_NUM_USED);
     c6655_startup_stage(C6655_STARTUP_NETWORK);
 
     printf ("Registration of the EMAC Successful, waiting for link up ..\n");
@@ -793,7 +807,7 @@ EmacRxPkt
 )
 {
     Uint32              dataOffset, protocol;
-    UINT8*              pBuffer;
+    uint8_t*              pBuffer;
 
     (void)port_num;
 
@@ -835,186 +849,36 @@ EmacRxPkt
     STKEVENT_signal( pPDI[NIMU_PORT_NUM_USED]->hEvent, STKEVENT_ETHERNET, 1 );
 
     /* Clean the cache for external addesses */
-    if( ((UINT32)(PBM_getDataBuffer(p_desc->AppPrivate)) & EMAC_EXTMEM) || ((UINT32)(PBM_getDataBuffer(p_desc->AppPrivate)) & EMAC_MSMCMEM) )
+    if( ((uint32_t)(PBM_getDataBuffer(p_desc->AppPrivate)) & EMAC_EXTMEM) || ((uint32_t)(PBM_getDataBuffer(p_desc->AppPrivate)) & EMAC_MSMCMEM) )
     {
-        OEMCacheClean( (void *)(PBM_getDataBuffer(p_desc->AppPrivate)), PBM_getBufferLen(p_desc->AppPrivate) );
+        CacheP_wbInv( (void *)(PBM_getDataBuffer(p_desc->AppPrivate)), PBM_getBufferLen(p_desc->AppPrivate) );
     }
 }
 
-/**
- *  @b Emac_interrupt_init
- *  @n
- *      Registering Interrupts and Enabling global interrupts.
- *
- *  @param[in]  void
- *
- *  @retval
- *      void
- */
-static void
-Emac_interrupt_init
-(
-    Uint32      port_num
-)
+/* Port zero only. Keep the vectors across network restarts. */
+static void emac_interrupt(UArg rx)
 {
-    IntSetup        hwi_intSetup;
-    Uint32          retVal;
-    static Bool     port0Init = FALSE;
-    static Bool     port1Init = FALSE;
-    Bool            error_flag;
+    emac_int_service(NIMU_PORT_NUM_USED, rx != 0);
+}
 
-    if ((!port0Init) && (port_num==0))
-    {
-        error_flag = FALSE;
-
-        /* Setup the Rx Int for port 0 using NDK's Interrupt Manager */
-        hwi_intSetup.intVectId    = NIMU_EMAC0_INT_VAL;
-        hwi_intSetup.sysEvtCount  = 1;
-        hwi_intSetup.sysEvtId[0]  = CSL_GEM_MACRXINTN;
-        hwi_intSetup.pCallbackFxn = (void(*)(void*))&EmacRx0Int;
-        hwi_intSetup.pCallbackArg = 0;
-        hwi_intSetup.bEnable      = 1;
-
-        retVal = Interrupt_add(&hwi_intSetup);
-        if(retVal != 0)
-        {
-            printf("Emac_interrupt_init Error setting up Rx Interrupts for port %d\n", port_num);
-            error_flag = TRUE;
-        }
-
-        /* Setup the Tx Int using NDK's Interrupt Manager */
-        hwi_intSetup.intVectId++;
-        hwi_intSetup.sysEvtId[0] = CSL_GEM_MACTXINTN;
-        hwi_intSetup.pCallbackFxn = (void(*)(void*))&EmacTx0Int;
-
-        retVal = Interrupt_add(&hwi_intSetup);
-        if(retVal != 0)
-        {
-            printf("Emac_interrupt_init Error setting up Tx Interrupts for port %d\n", port_num);
-            error_flag = TRUE;
-        }
-
-        if(!error_flag)
-        {
-            port0Init = TRUE;
-        }
+static int install_interrupts(void)
+{
+    static Hwi_Handle handles[2];
+    const int events[] = { CSL_GEM_MACRXINTN, CSL_GEM_MACTXINTN };
+    int i;
+    for (i = 0; i < 2; ++i) {
+        Hwi_Params params;
+        Error_Block error;
+        int vector = NIMU_EMAC0_INT_VAL + i;
+        if (handles[i]) continue;
+        if (Hwi_getHandle(vector)) return -1;
+        Error_init(&error);
+        Hwi_Params_init(&params);
+        params.eventId = events[i];
+        params.arg = (i == 0);
+        params.enableInt = FALSE;
+        handles[i] = Hwi_create(vector, emac_interrupt, &params, &error);
+        if (!handles[i]) return -1;
     }
-
-    if ((!port1Init) && (port_num==1))
-    {
-        error_flag = FALSE;
-
-        /* Setup the Rx Int for port 1 using NDK's Interrupt Manager */
-        hwi_intSetup.intVectId    = NIMU_EMAC1_INT_VAL;
-        hwi_intSetup.sysEvtCount  = 1;
-        hwi_intSetup.sysEvtId[0]  = platform_get_emac_start_evt_id()+2;
-        hwi_intSetup.pCallbackFxn = (void(*)(void*))&EmacRx1Int;
-        hwi_intSetup.pCallbackArg = 0;
-        hwi_intSetup.bEnable      = 1;
-
-        retVal = Interrupt_add(&hwi_intSetup);
-        if(retVal != 0)
-        {
-            printf("Emac_interrupt_init Error setting up Rx Interrupts for port %d\n", port_num);
-            error_flag = TRUE;
-        }
-
-        /* Setup the Tx Int using NDK's Interrupt Manager */
-        hwi_intSetup.intVectId++;
-        hwi_intSetup.sysEvtId[0]++;
-        hwi_intSetup.pCallbackFxn = (void(*)(void*))&EmacTx1Int;
-
-        retVal = Interrupt_add(&hwi_intSetup);
-        if(retVal != 0)
-        {
-            printf("Emac_interrupt_init Error setting up Tx Interrupts for port %d\n", port_num);
-            error_flag = TRUE;
-        }
-
-        if(!error_flag)
-        {
-            port1Init = TRUE;
-            Osal_emacExitSingleCoreCriticalSection(1);
-        }
-    }
-}
-
-/**
- *  @b EmacRx0Int
- *  @n
- *      Receive Packet ISR for port 0
- *
- *  @param[in]  void
- *
- *  @retval
- *      void
- */
-static void
-EmacRx0Int
-(
-    void
-)
-{
-    /* Call the EMAC driver RX interrupt service function for port 0 */
-    emac_int_service(0, TRUE);
-}
-
-/**
- *  @b EmacTx0Int
- *  @n
- *      Transmit Packet ISR.for port 0
- *
- *  @param[in]  void
- *
- *  @retval
- *      void
- */
-static void
-EmacTx0Int
-(
-    void
-)
-{
-    /* Call the EMAC driver TX interrupt service function for port 1*/
-    emac_int_service(0, FALSE);
-}
-
-/**
- *  @b EmacRx1Int
- *  @n
- *      Receive Packet ISR for port 1
- *
- *  @param[in]  void
- *
- *  @retval
- *      void
- */
-static void
-EmacRx1Int
-(
-    void
-)
-{
-    /* Call the EMAC driver RX interrupt service function for port 1 */
-    emac_int_service(1, TRUE);
-}
-
-/**
- *  @b EmacTx1Int
- *  @n
- *      Transmit Complete ISR.for port 1
- *
- *  @param[in]  void
- *
- *  @retval
- *      void
- */
-static void
-EmacTx1Int
-(
-    void
-)
-{
-    /* Call the EMAC driver TX interrupt service function for port 1 */
-    emac_int_service(1, FALSE);
+    return 0;
 }

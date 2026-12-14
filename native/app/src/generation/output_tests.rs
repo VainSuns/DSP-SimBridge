@@ -181,3 +181,95 @@ fn existing_board_code_requires_adoption_and_is_archived_before_replacement() {
     assert!(archived(&root, relative, b"user BSP"));
     assert_ne!(fs::read(board).unwrap(), b"user BSP");
 }
+
+#[test]
+fn ccs_metadata_is_scoped_and_portable() {
+    let (_tmp, mut p) = super::tests::fixture();
+    let root = Path::new(&p.dsp_output);
+    let target = root.join("target_2");
+    let first = target_preview(&p, 2).unwrap();
+    assert!(
+        first
+            .files
+            .iter()
+            .all(|f| f.candidate.path.starts_with(&target))
+    );
+    assert!(target_commit(&p, 2, &first).unwrap().success);
+    let xml = fs::read_to_string(target.join(".cproject")).unwrap();
+    assert_eq!(xml.matches("PIL_TARGET_C6655").count(), 2);
+    assert_eq!(xml.matches("packages/ti/posix/ccs").count(), 2);
+    assert!(!xml.contains("PILTest") && !xml.contains("bios_mcsdk"));
+    assert!(!Path::new(&p.sfun_output).exists());
+    let index = fs::read(target.join(".pil-manifest.json")).unwrap();
+    let third = target_preview(&p, 3).unwrap();
+    assert!(target_commit(&p, 3, &third).unwrap().success);
+    assert_eq!(fs::read(target.join(".pil-manifest.json")).unwrap(), index);
+    assert!(
+        target_preview(&p, 2)
+            .unwrap()
+            .files
+            .iter()
+            .all(|f| f.action == Action::Skip)
+    );
+    p.targets[1].ccs.name = "../bad".into();
+    assert!(target_preview(&p, 2).is_err());
+    assert!(target_preview(&p, 3).is_ok());
+}
+#[test]
+fn ccs_conflicts_keep_or_archive_and_recheck() {
+    let (_tmp, mut p) = generated();
+    let root = PathBuf::from(&p.dsp_output);
+    let path = root.join("target_2/.project");
+    let find = |v: &Preview| {
+        v.files
+            .iter()
+            .position(|f| f.candidate.path == path)
+            .unwrap()
+    };
+    let base = fs::read_to_string(&path).unwrap();
+    let local = base.replace("<comment></comment>", "<comment>local</comment>");
+    assert_ne!(base, local);
+    fs::write(&path, &local).unwrap();
+    let v = target_preview(&p, 2).unwrap();
+    assert_eq!(v.files[find(&v)].action, Action::Keep);
+    assert!(target_commit(&p, 2, &v).unwrap().success);
+    p.targets[1].ccs.name = "Drive".into();
+    let mut v = target_preview(&p, 2).unwrap();
+    let ix = find(&v);
+    assert_eq!(v.files[ix].action, Action::Decide);
+    assert!(target_commit(&p, 2, &v).is_err());
+    v.files[ix].action = Action::Replace;
+    fs::write(&path, "concurrent").unwrap();
+    assert!(target_commit(&p, 2, &v).is_err());
+    fs::write(&path, &local).unwrap();
+    assert!(target_commit(&p, 2, &v).unwrap().success);
+    assert!(archived(&root, "target_2/.project", local.as_bytes()));
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("<name>Drive</name>")
+    );
+    assert_eq!(
+        crate::ccs::xml_digest(br#"<r a="1" b="2"/>"#),
+        crate::ccs::xml_digest(b"<r b=\"2\" a=\"1\">\n</r>")
+    );
+}
+#[test]
+fn scoped_generation_requires_adoption_and_preserves_host() {
+    let (_tmp, p) = super::tests::fixture();
+    let root = Path::new(&p.dsp_output).join("target_2");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join(".project"), "user").unwrap();
+    let mut v = target_preview(&p, 2).unwrap();
+    assert!(!v.adoption().is_empty());
+    assert!(target_commit(&p, 2, &v).is_err());
+    *v.approve_adoption() = true;
+    v.files
+        .iter_mut()
+        .find(|f| f.candidate.path.ends_with(".project"))
+        .unwrap()
+        .action = Action::Keep;
+    assert!(target_commit(&p, 2, &v).unwrap().success);
+    assert_eq!(fs::read(root.join(".project")).unwrap(), b"user");
+    assert!(!Path::new(&p.sfun_output).exists());
+}

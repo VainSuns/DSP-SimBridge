@@ -10,14 +10,14 @@ param(
 # Repository-only offline check. Use the same sources and search paths as CCS.
 $ErrorActionPreference='Stop'
 $ProjectRoot=(Resolve-Path -LiteralPath $ProjectRoot).Path
-if (!$XdcRoot) { $XdcRoot=Join-Path $SdkRoot 'xdctools_3_23_04_60' }
+if (!$XdcRoot) { $XdcRoot=Join-Path (Split-Path (Split-Path (Split-Path (Split-Path $CompilerRoot)))) 'xdctools_3_60_02_34_core' }
 if (!$OutputDirectory) {
     # Keep XDC-generated sources outside the CCS linked folder.
     $OutputDirectory=Join-Path ([IO.Path]::GetTempPath()) ('pil-c6655-'+[guid]::NewGuid().ToString('N'))
 }
-$ndk=Join-Path $SdkRoot 'ndk_2_21_02_43/packages'
-$pdk=Join-Path $SdkRoot 'pdk_C6657_1_1_2_6/packages'
-$bios=Join-Path $SdkRoot 'bios_6_33_06_50/packages'
+$ndk=Join-Path $SdkRoot 'ndk_3_61_01_01/packages'
+$pdk=Join-Path $SdkRoot 'pdk_c665x_2_0_16/packages'
+$bios=Join-Path $SdkRoot 'bios_6_76_03_01/packages'
 $compiler=Join-Path $CompilerRoot 'bin/cl6x.exe'
 $xs=Join-Path $XdcRoot 'xs.exe'
 foreach($required in @($ndk,$pdk,$bios,$compiler,$xs)) {
@@ -34,7 +34,7 @@ foreach($required in @($cfg,$manifest)) {
 $oldLocation=Get-Location
 try {
     Set-Location -LiteralPath $OutputDirectory
-    & $xs "--xdcpath=$bios;$ndk;$pdk" xdc.tools.configuro -o $config -t ti.targets.elf.C66 -p ti.platforms.evm6657 -r release -c $CompilerRoot $cfg
+    & $xs "--xdcpath=$bios;$bios/ti/posix/ccs;$ndk;$pdk" xdc.tools.configuro -o $config -t ti.targets.elf.C66 -p ti.platforms.evm6657 -r release -c $CompilerRoot $cfg
     if($LASTEXITCODE -ne 0){throw 'XDC configuration failed'}
     # configPkg/compiler.opt already supplies the SDK package roots.
     $includes=@($ProjectRoot,(Join-Path $ProjectRoot 'core'),(Join-Path $ProjectRoot 'instances'),(Join-Path $ProjectRoot 'custom'),(Join-Path $pdk 'ti/csl'))

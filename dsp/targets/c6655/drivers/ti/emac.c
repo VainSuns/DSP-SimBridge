@@ -61,9 +61,9 @@
  */
 
 #include "pil_ti_driver_config.h"
-#include <cslr_ectl.h>
-#include <csl_emac.h>
-#include <csl_chip.h>
+#include <ti/csl/cslr_ectl.h>
+#include <ti/csl/csl_emac.h>
+#include <ti/csl/csl_chip.h>
 /* Hardware Platform Configuration Header. */
 #include <ti/drv/emac/emac_hwcfg.h>
 /* EMAC Driver API Header. */
@@ -844,7 +844,7 @@ Uint32 EMAC_enumerate(void)
     @endverbatim
  * ============================================================================
  */
-Uint32 EMAC_commonInit( int instNum, EMAC_Common_Config *pEMACCommonConfig, Handle hEMAC )
+Uint32 EMAC_commonInit( int instNum, EMAC_Common_Config *pEMACCommonConfig, Handle hEMAC, Uint32 macsel )
 {
     int                 i;
     volatile Uint32*    pRegAddr;
@@ -918,7 +918,7 @@ Uint32 EMAC_commonInit( int instNum, EMAC_Common_Config *pEMACCommonConfig, Hand
     {
         int result;
         result = (int)MDIO_open(instNum, pEMACCommonConfig->MdioModeFlags,
-                                pEMACCommonConfig->MdioPhyAddr, &pEmacDev->MdioDev);
+                                pEMACCommonConfig->MdioPhyAddr, &pEmacDev->MdioDev, macsel);
         if (result) {
             c6655_startup_failure(result);
             return EMAC_ERROR_DEVICE;
@@ -1626,7 +1626,7 @@ Uint32 EMAC_open( int instNum, Handle hApplication, EMAC_Config *pEMACConfig, Ha
 
     pEMACCommonConfig = &pEMACConfig->EMACCommonConfig;
     if (pEMACCommonConfig && (corenum == pEMACCommonConfig->CoreNum)) {
-        if (EMAC_commonInit(instNum, pEMACCommonConfig, hEMAC ))
+        if (EMAC_commonInit(instNum, pEMACCommonConfig, hEMAC, GMII))
             return (EMAC_ERROR_INVALID);
     }
 

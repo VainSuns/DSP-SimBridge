@@ -1,0 +1,208 @@
+use crate::model::{Project, Target};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub mod runner;
+pub mod ui;
+pub const PROFILE: &str =
+    "C6655 / CCS 9.3 / CGT 8.3.5 / XDC 3.60.02.34 / BIOS 6.76.03.01 / NDK 3.61.01.01 / PDK 2.0.16";
+pub fn data() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("C2837xBlock")
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    pub enabled: bool,
+    pub name: String,
+    pub environment: String,
+    pub profile: String,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            name: String::new(),
+            environment: String::new(),
+            profile: PROFILE.into(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn implicit(&self) -> bool {
+        self.enabled
+            && self.name.is_empty()
+            && self.environment.is_empty()
+            && self.profile == PROFILE
+    }
+}
+
+pub fn name(project: &Project, t: &Target) -> Result<String, String> {
+    let name = if t.ccs.name.trim().is_empty() {
+        let stem = project
+            .name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("_");
+        format!("{}_{}", if stem.is_empty() { "PIL" } else { &stem }, t.id)
+    } else {
+        t.ccs.name.trim().to_owned()
+    };
+    if !crate::sources::valid_component(&name)
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        || name.starts_with('-')
+    {
+        return Err("CCS 工程名请使用字母、数字、下划线或连字符，不能以连字符开头。".into());
+    }
+    Ok(name)
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Environment {
+    pub id: String,
+    pub label: String,
+    pub ccs: PathBuf,
+    pub sdk: PathBuf,
+}
+impl Environment {
+    pub fn detect() -> Self {
+        let roots = [
+            "C:/ti",
+            "E:/CodeComposerStudio",
+            "D:/CodeComposerStudio",
+            "C:/CodeComposerStudio",
+            "D:/ti",
+            "E:/ti",
+        ];
+        let find = |parts: &[&str]| {
+            roots
+                .iter()
+                .flat_map(|r| parts.iter().map(move |s| Path::new(r).join(s)))
+                .find(|p| p.is_dir())
+                .unwrap_or_default()
+        };
+        Self {
+            id: "auto".into(),
+            label: "C6655_PSDK".into(),
+            ccs: find(&["CCS9.3", "ccs930"]),
+            sdk: find(&["ti_processor_sdk_rtos_c665x_evm"]),
+        }
+    }
+    pub fn check(&self) -> Result<(), String> {
+        if self.label.trim().is_empty()
+            || !self.ccs.is_absolute()
+            || !self.sdk.is_absolute()
+            || self.sdk.to_string_lossy().contains(';')
+        {
+            return Err("请设置环境名称、CCS 与 Processor SDK 的绝对路径。".into());
+        }
+        for path in [
+            "ccs/eclipse/eclipsec.exe",
+            "ccs/eclipse/jre/bin/server/jvm.dll",
+            "ccs/tools/compiler/ti-cgt-c6000_8.3.5/bin/cl6x.exe",
+            "xdctools_3_60_02_34_core/xs.exe",
+        ]
+        .map(|s| self.ccs.join(s))
+        .into_iter()
+        .chain(
+            [
+                "bios_6_76_03_01/packages/ti/posix/ccs/sys/time.h",
+                "bios_6_76_03_01/packages/ti/platforms/evm6657/Platform.xdc",
+                "ndk_3_61_01_01/packages/ti/ndk/inc/socketndk.h",
+                "ndk_3_61_01_01/packages/ti/ndk/hal/eth_stub/lib/hal_eth_stub.ae66",
+                "pdk_c665x_2_0_16/packages/ti/transport/ndk/nimu/src/v0/nimu_eth.h",
+                "pdk_c665x_2_0_16/packages/ti/csl/lib/c6657/c66/release/ti.csl.ae66",
+                "pdk_c665x_2_0_16/packages/ti/drv/emac/lib/c66/release/ti.drv.emac.ae66",
+            ]
+            .map(|s| self.sdk.join(s)),
+        ) {
+            if !path.is_file() {
+                return Err(format!("未找到 {}", path.display()));
+            }
+        }
+        Ok(())
+    }
+}
+pub fn load() -> Result<Vec<Environment>, String> {
+    match fs::read(data().join("environments.json")) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("环境配置损坏 {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![Environment::detect()]),
+        Err(e) => Err(e.to_string()),
+    }
+}
+pub fn save(list: &[Environment]) -> Result<(), String> {
+    let root = data();
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let mut tmp = tempfile::NamedTempFile::new_in(&root).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(&mut tmp, list).map_err(|e| e.to_string())?;
+    tmp.persist(root.join("environments.json"))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+pub fn resolve(s: &Settings) -> Result<Environment, String> {
+    if s.profile != PROFILE {
+        return Err(format!("暂不支持开发环境 {}", s.profile));
+    }
+    let list = load()?;
+    if let Some(e) = list.iter().find(|e| e.id == s.environment) {
+        e.check()?;
+        return Ok(e.clone());
+    }
+    let mut valid = list.iter().filter(|e| e.check().is_ok());
+    match (valid.next(), valid.next()) {
+        (Some(e), None) => Ok(e.clone()),
+        (None, _) => Err("没有可用的 C6655 开发环境，请先设置 CCS 和 Processor SDK 路径。".into()),
+        _ => Err("存在多个可用环境，请为目标选择开发环境。".into()),
+    }
+}
+// Ignore indentation and attribute order. Keep element order (include/link search priority).
+pub fn xml_digest(bytes: &[u8]) -> Option<String> {
+    use quick_xml::{Reader, events::Event};
+    use sha2::{Digest, Sha256};
+    let mut reader = Reader::from_reader(bytes);
+    reader.config_mut().expand_empty_elements = true;
+    let mut hash = Sha256::new();
+    let mut push = |data: &[u8]| {
+        hash.update((data.len() as u64).to_le_bytes());
+        hash.update(data);
+    };
+    loop {
+        match reader.read_event().ok()? {
+            Event::Eof => break,
+            Event::Start(e) => {
+                push(b"start");
+                push(e.name().as_ref());
+                let mut attrs = Vec::new();
+                for a in e.attributes() {
+                    let a = a.ok()?;
+                    attrs.push((a.key.as_ref().to_vec(), a.value.into_owned()));
+                }
+                attrs.sort();
+                for (k, v) in attrs {
+                    push(b"attr");
+                    push(&k);
+                    push(&v);
+                }
+            }
+            Event::End(e) => {
+                push(b"end");
+                push(e.name().as_ref());
+            }
+            Event::Text(t) if t.iter().all(u8::is_ascii_whitespace) => (),
+            Event::Decl(_) => (),
+            e => {
+                push(b"data");
+                push(e.as_ref());
+            }
+        }
+    }
+    Some(format!("{:x}", hash.finalize()))
+}

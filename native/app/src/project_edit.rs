@@ -32,6 +32,7 @@ pub fn add_target(
     let id = next_id(project.counters.target)?;
     project.counters.target = id;
     project.targets.push(Target {
+        ccs: Default::default(),
         board_source: Default::default(),
         custom_files: Vec::new(),
         id,

@@ -22,6 +22,7 @@ use simbridge_ui::{icons, theme, widgets};
 
 pub struct SimBridgeApp {
     session: crate::session::Session,
+    ccs: crate::ccs::ui::Controls,
     owner: isize,
     work: Option<Work>,
     file_prompt: Option<FilePrompt>,
@@ -43,6 +44,7 @@ impl SimBridgeApp {
         Self {
             session: crate::session::Session::new(),
             owner,
+            ccs: Default::default(),
             work: None,
             file_prompt: None,
             pending: None,
@@ -125,10 +127,34 @@ impl eframe::App for SimBridgeApp {
                 self.transition(Transition::Exit, ui.ctx());
             }
         }
-        let blocked = self.is_busy();
-        if blocked {
-            ui.disable();
+        let locked = self.work.is_some() || self.file_prompt.is_some() || self.dialog.is_some();
+        let building = self.ccs.busy();
+        self.ccs.poll(ui.ctx());
+        let mut changed = false;
+        let command = chrome::menu(
+            ui,
+            locked || self.ccs.busy() || self.ccs.settings_open(),
+            |ui| {
+                changed = self.ccs.toolbar(
+                    ui,
+                    &mut self.session.project,
+                    self.selected,
+                    self.owner,
+                    locked,
+                );
+            },
+        );
+        if changed {
+            self.changed();
         }
+        if let Some(command) = command {
+            self.command(command, ui.ctx());
+        }
+        self.ccs.dialogs(ui, self.owner);
+        if building && !self.ccs.busy() {
+            self.preview_stale = true;
+        }
+        let blocked = self.is_busy() || self.ccs.settings_open();
         if !blocked && self.dialog.is_none() {
             let shortcut = ui.ctx().input_mut(|input| {
                 use egui::{Key, KeyboardShortcut, Modifiers};
@@ -154,12 +180,6 @@ impl eframe::App for SimBridgeApp {
                 self.command(command, ui.ctx());
             }
         }
-        if let Some(command) = chrome::menu(ui) {
-            self.command(command, ui.ctx());
-        }
-        if self.is_busy() {
-            ui.disable();
-        }
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::Title(format!(
                 "{} — {}{}",
@@ -168,14 +188,15 @@ impl eframe::App for SimBridgeApp {
                 if self.session.is_dirty() { " *" } else { "" },
             )));
         let issues = self.issues.clone();
+        // Dock the status bar and tree first. Only the editor shares space with output.
         let status = egui::Panel::bottom("status")
             .resizable(false)
+            .exact_size(34.)
             .frame(widgets::status_frame())
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.messages.button(ui, &issues);
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(egui::WidgetAtom::new(icons::centered_glyph(
                                 icons::SAVE,
@@ -207,12 +228,19 @@ impl eframe::App for SimBridgeApp {
             .max_size(320.)
             .frame(widgets::navigation_frame())
             .show(ui, |ui| {
+                if blocked || self.is_busy() {
+                    ui.disable();
+                }
                 if let Some(action) =
                     navigation::show(ui, &self.session.project, &issues, &mut self.selected)
                 {
                     self.navigation_action(action, ui.ctx());
                 }
             });
+        self.ccs.output(ui);
+        if blocked || self.is_busy() {
+            ui.disable();
+        }
         let (title, context) = self.page_heading();
         if let Some(command) = chrome::editor_heading(ui, &self.chrome_state(), title, context) {
             self.command(command, ui.ctx());
@@ -244,6 +272,7 @@ impl eframe::App for SimBridgeApp {
                             &mut self.session.project,
                             self.selected,
                             self.page_states.entry(self.selected).or_default(),
+                            &self.ccs.environments,
                         )
                     })
                     .inner
@@ -255,7 +284,7 @@ impl eframe::App for SimBridgeApp {
         for request in response.requests {
             self.request(request, ui.ctx());
         }
-        if self.dialog.is_none() && !self.is_busy() {
+        if self.dialog.is_none() && !self.ccs.settings_open() && !self.is_busy() {
             if let Some(issue) = self.messages.show(
                 ui.ctx(),
                 &self.session.project,

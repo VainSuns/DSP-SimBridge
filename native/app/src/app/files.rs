@@ -16,7 +16,7 @@ pub(super) enum FilePrompt {
 
 impl SimBridgeApp {
     pub(super) fn is_busy(&self) -> bool {
-        self.work.is_some() || self.file_prompt.is_some()
+        self.work.is_some() || self.file_prompt.is_some() || self.ccs.busy()
     }
 
     pub(super) fn transition(&mut self, next: Transition, ctx: &egui::Context) {

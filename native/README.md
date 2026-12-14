@@ -25,9 +25,15 @@ DSP 和 S-Function 使用两个互不包含的绝对路径。每个输出目录�
 ## 支持范围
 
 - F28377D：W5300 TCP/UDP 共用 Socket 池；SCI-A～D 各独占通道、GPIO 与波特率校验。
-- C6655：MCSDK 2.1 / NDK 2.21 UDP、多 Socket、专用 PIL 固件；使用 TI NIMU 中断与事件服务。每个 NDK 模块首版最多 16 个静态 IoDevice；使用按实际数量生成的 fdPoll 等待表，该配置预算不代表芯片或 FD_SETSIZE 限制。
+- C6655：Processor SDK RTOS / NDK 3.61 UDP、多 Socket、专用 PIL 固件；使用 TI NIMU 中断与事件服务。每个 NDK 模块首版最多 16 个静态 IoDevice；使用按实际数量生成的 fdPoll 等待表，该配置预算不代表芯片或 FD_SETSIZE 限制。
 - 一个工程可含不同型号和同型号多板。依赖按实际使用解析，共享外设只生成/初始化一次。
 - 编辑、JSON、规则、接口 Hash、生成与提交全部在 Rust 内运行。仅生成的 MEX 构建脚本和 Simulink 仿真需要 MATLAB。
+
+使用「项目 → 检查配置」检查项目，通过「项目 → 配置问题」定位字段。编译诊断请在底部构建输出的「问题」页查看。
+
+## CCS 工程
+
+菜单栏右侧的构建工具支持选择目标、配置开发环境、生成与构建。C6655 可直接导入 CCS 9.3 或后台编译。详见 [C6655 操作说明](../docs/c6655_integration.md) 和 [需求与验收](../requirements/requirements_ccs_project_generation_v1.0.md)。
 
 ## 源码来源
 

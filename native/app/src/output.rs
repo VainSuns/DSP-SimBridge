@@ -266,7 +266,15 @@ pub fn content_preview(project: &Project, build: Build) -> Result<Preview, Strin
 }
 
 pub fn prepare(project: &Project, build: Build, cleanup: bool) -> Result<Preview, String> {
-    reconcile::prepare(project, build, cleanup)
+    reconcile::prepare(project, build, cleanup, None)
+}
+pub fn target_preview(project: &Project, build: Build, id: Id) -> Result<Preview, String> {
+    reconcile::prepare(project, build, false, Some(id))
+}
+impl Preview {
+    pub fn existing(&self, index: usize) -> Option<&[u8]> {
+        self.states.get(index)?.as_deref()
+    }
 }
 fn preview(project: &Project, build: Build) -> Result<Preview, String> {
     validate_targets(&build)?;

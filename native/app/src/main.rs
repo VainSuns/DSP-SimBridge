@@ -2,6 +2,7 @@
 
 mod app;
 mod app_icon;
+mod ccs;
 mod chrome;
 mod demo;
 mod devices;

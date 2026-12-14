@@ -11,7 +11,7 @@ static void reset(C6655NdkUdpChannel *c)
     c->peer_valid = c->faulted = c->datagram_size = c->consumed = c->retry_pending = 0;
     memset(&c->peer, 0, sizeof(c->peer));
 }
-/* POLLNVAL and EBADF mean the descriptor is no longer ours. Leave the
+/* POLLNVAL and NDK_EBADF mean the descriptor is no longer ours. Leave the
  * fault visible until Core has terminated this session and called close. */
 void c6655_ndk_udp_invalidate(C6655NdkUdpChannel *c)
 {
@@ -23,11 +23,11 @@ static int16 close_channel(void *ref)
     C6655NdkUdpChannel *c = (C6655NdkUdpChannel *)ref;
     if (c->socket != INVALID_SOCKET && fdClose(c->socket) < 0) {
         int error = fdError();
-        /* NDK 2.21 drops the open reference before calling SockClose.
+        /* The socket may already have released its open reference.
          * Never retry a close against a potentially recycled descriptor. */
         reset(c);
         c->retry_pending = 1;
-        return error == EBADF ? 1 : PIL_IODEVICE_ERROR;
+        return error == NDK_EBADF ? 1 : PIL_IODEVICE_ERROR;
     }
     reset(c);
     return 1;
@@ -41,11 +41,11 @@ static int16 open_channel(void *ref)
     if (c->socket == INVALID_SOCKET) { c->retry_pending = 1; return -1; }
     memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
-    address.sin_port = htons(c->port);
+    address.sin_port = NDK_htons(c->port);
     address.sin_addr.s_addr = INADDR_ANY;
     if (setsockopt(c->socket, SOL_SOCKET, SO_BLOCKING, &blocking, sizeof(blocking)) < 0 ||
         bind(c->socket, (struct sockaddr *)&address, sizeof(address)) < 0) {
-        if (fdError() == EBADF) c6655_ndk_udp_invalidate(c);
+        if (fdError() == NDK_EBADF) c6655_ndk_udp_invalidate(c);
         else (void)close_channel(c);
         c->retry_pending = 1;
         return -1;
@@ -57,14 +57,14 @@ static int stage(C6655NdkUdpChannel *c)
     struct sockaddr_in from;
     int size = sizeof(from), count;
     if (c->datagram_size) return 1;
-    /* NDK 2.21 checks the address family before filling the sender address. */
+    /* Initialize the sender address family before recvfrom. */
     from.sin_family = AF_INET;
     count = recvfrom(c->socket, c->rx, sizeof(c->rx), MSG_DONTWAIT,
                     (struct sockaddr *)&from, &size);
     if (count < 0) {
         int error = fdError();
-        if (error == EBADF) c6655_ndk_udp_invalidate(c);
-        return error == EWOULDBLOCK ? 0 : -1;
+        if (error == NDK_EBADF) c6655_ndk_udp_invalidate(c);
+        return error == NDK_EWOULDBLOCK ? 0 : -1;
     }
     /* Peer filtering precedes framing, matching the mature UDP channel. */
     if (c->peer_valid && (from.sin_addr.s_addr != c->peer.sin_addr.s_addr ||
@@ -105,8 +105,8 @@ static int32 transmit(void *ref, const Uint16 *words, Uint32 count)
                    (struct sockaddr *)&c->peer, sizeof(c->peer));
     if (result < 0) {
         int error = fdError();
-        if (error == EWOULDBLOCK || error == ENOBUFS) return 0;
-        if (error == EBADF) c6655_ndk_udp_invalidate(c);
+        if (error == NDK_EWOULDBLOCK || error == NDK_ENOBUFS) return 0;
+        if (error == NDK_EBADF) c6655_ndk_udp_invalidate(c);
         else c->faulted = 1;
         return -1;
     }

@@ -18,13 +18,14 @@ Program.cpu.memoryMap['L2SRAM'].base=0x00800000;
 Program.cpu.memoryMap['L2SRAM'].len=0x000C0000;
 Program.cpu.memoryMap['MSMCSRAM'].base=0x0C000000;
 Program.cpu.memoryMap['MSMCSRAM'].len=0x00100000;
-/* NIMU 1.1 reads RX EtherType before OEMCacheClean. Keep all NDK packet
+/* The local NIMU reads RX EtherType before CacheP_wbInv. Keep all NDK packet
    storage and driver heap uncached, isolated in one 16 MiB MAR window. */
 Program.cpu.memoryMap['NDK_DMA']={name:'NDK_DMA',base:@NDK_BASE@,len:@NDK_BYTES@,space:'data',access:'RW'};
 Program.cpu.memoryMap['DDR3'].base=@DDR_BASE@;
 Program.cpu.memoryMap['DDR3'].len=@DDR_LENGTH@;
 Cache.setMarMeta(@NDK_BASE@,@NDK_BYTES@,0);
-xdc.useModule('ti.csl.Settings');
+var Csl = xdc.useModule('ti.csl.Settings');
+Csl.deviceType = "c6657";
 xdc.loadPackage('ti.drv.emac');
 var Global=xdc.useModule('ti.ndk.config.Global');
 Global.enableCodeGeneration=false;
@@ -32,7 +33,7 @@ Global.lowTaskPriLevel=3;
 Global.normTaskPriLevel=5;
 Global.highTaskPriLevel=7;
 Global.kernTaskPriLevel=9;
-/* NDK 2.21 passes fdPoll milliseconds straight to Semaphore_pend as ticks. */
+/* Keep a 1 ms SYS/BIOS tick for network polling. */
 Clock.tickPeriod=1000;
 Global.ndkTickPeriod=100; /* 100 ms heartbeat */
 Global.pktNumFrameBufs=192;

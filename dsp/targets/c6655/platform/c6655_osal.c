@@ -15,15 +15,15 @@ Ptr Osal_nimuMalloc(uint32_t size,uint32_t alignment)
     return Memory_alloc(0,rounded(size),alignment>128u?alignment:128u,&error);
 }
 void Osal_nimuFree(Ptr ptr,uint32_t size) { if(ptr) Memory_free(0,ptr,rounded(size)); }
-void *Osal_emacMalloc(Uint32 size) { return Osal_nimuMalloc(size,128); }
-void Osal_emacFree(void *ptr,Uint32 size) { Osal_nimuFree(ptr,size); }
-void Osal_emacBeginMemAccess(void *ptr,Uint32 size)
+void *Osal_malloc(Uint32 size) { return Osal_nimuMalloc(size,128); }
+void Osal_free(void *ptr,Uint32 size) { Osal_nimuFree(ptr,size); }
+void Osal_beginMemAccess(void *ptr,Uint32 size)
 { Cache_inv(ptr,size,Cache_Type_ALL,TRUE); }
-void Osal_emacEndMemAccess(void *ptr,Uint32 size)
+void Osal_endMemAccess(void *ptr,Uint32 size)
 { Cache_wb(ptr,size,Cache_Type_ALL,TRUE); }
 static unsigned depth[2];
 static unsigned saved[2];
-void Osal_emacEnterSingleCoreCriticalSection(Uint32 port)
+void Osal_enterSingleCoreCriticalSection(Uint32 port)
 {
     UInt key;
     unsigned mask;
@@ -32,7 +32,7 @@ void Osal_emacEnterSingleCoreCriticalSection(Uint32 port)
     if(depth[port]++==0) { saved[port]=IER&mask; IER&=~mask; }
     Hwi_restore(key);
 }
-void Osal_emacExitSingleCoreCriticalSection(Uint32 port)
+void Osal_exitSingleCoreCriticalSection(Uint32 port)
 {
     UInt key;
     unsigned mask;
@@ -43,5 +43,5 @@ void Osal_emacExitSingleCoreCriticalSection(Uint32 port)
 }
 /* This firmware is restricted to C6655 core zero. Same-core callers use the
    interrupt mask above; there is no second core sharing EMAC descriptors. */
-void Osal_emacEnterMultipleCoreCriticalSection(Uint32 port) { (void)port; }
-void Osal_emacExitMultipleCoreCriticalSection(Uint32 port) { (void)port; }
+void Osal_enterMultipleCoreCriticalSection(Uint32 port) { (void)port; }
+void Osal_exitMultipleCoreCriticalSection(Uint32 port) { (void)port; }

@@ -53,27 +53,27 @@
 #include <ti/drv/emac/emac_hwcfg.h>
 
 /* CSL Headers */
-#include <csl_emac.h>
-#include <csl_emacAux.h>
-#include <csl_mdio.h>
-#include <csl_chip.h>
-#include <csl_cache.h>
-#include <cslr_ectl.h>
+#include <ti/csl/csl_emac.h>
+#include <ti/csl/csl_emacAux.h>
+#include <ti/csl/csl_mdio.h>
+#include <ti/csl/csl_chip.h>
+#include <ti/csl/csl_cache.h>
+#include <ti/csl/cslr_ectl.h>
 #ifdef TWO_PORT_DEV
-#include <csl_psc.h>
+#include <ti/csl/csl_psc.h>
 #endif
 #if defined(C6457) || defined(C6474) || defined(C6657)
-#include <csl_sgmii.h>
+#include <ti/csl/src/ip/sgmii/V3/csl_sgmii.h>
 #endif
 #ifdef C6474
-#include <csl_sem.h>
+#include <ti/csl/csl_sem.h>
 #endif
 
 /*
  * OSAL defintions: This file can be overriden by customers
  * to point to their copies.
  */
-#include <ti/drv/emac/emac_osal.h>
+#include <ti/drv/emac/src/emac_osal.h>
 
 /* EMAC Driver API Header. */
 #include <ti/drv/emac/emac_drv.h>
@@ -85,6 +85,7 @@
 
 /* CCS diagnostics. EMAC owns the packet on both failures. A negative return
  * from NIMU would make NDK free the same packet a second time. */
+extern Uint32 EMAC_commonDeInit(Handle hEMAC);
 volatile Uint32 c6655_emac_tx_no_descriptor;
 volatile Uint32 c6655_emac_tx_submit_errors;
 
@@ -132,7 +133,7 @@ EMAC_MCB_T      emac_mcb;
 /*
  * EMAC version string
  */
-const char emac_version_str[] = EMAC_CHIP_STR ":" EMAC_VERSION_STR;
+const char emac_version_str[] = "C6655:" EMAC_VERSION_STR;
 
 /**********************************************************************
  *************************** EMAC Utility Functions *******************
@@ -1001,7 +1002,7 @@ emac_open
         emac_enable(port_num);
 #endif
 
-        i = EMAC_commonInit(port_num, &commonCfg, (Handle)EMAC_COMM_DEV(port_num));
+        i = EMAC_commonInit(port_num, &commonCfg, (Handle)EMAC_COMM_DEV(port_num), GMII);
         if(i)
         {
             emac_debug_print(("emac_open core %d port %d EMAC_commonInit returned error %d\n",
@@ -1580,7 +1581,7 @@ EMAC_DRV_ERR_E
 emac_int_service
 (
     Uint32                  port_num,
-    Bool                    rx_flag
+    bool                    rx_flag
 )
 {
     Uint32      i;

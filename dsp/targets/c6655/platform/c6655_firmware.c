@@ -49,7 +49,7 @@ static void network_closing(void *context)
 {
     C6655Pil *pil = (C6655Pil *)context;
     pil->running = 0;
-    fdSelectAbort((HANDLE)pil_task_handle);
+    fdSelectAbort((void *)pil_task_handle);
     Semaphore_pend(stopped, BIOS_WAIT_FOREVER);
     if (cycle_result < 0) c6655_network_request_stop();
 }

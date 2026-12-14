@@ -1,5 +1,6 @@
 //! Deterministic project generation, using the existing C runtime and protocol templates.
 mod c6655;
+mod c6655_ccs;
 mod dsp;
 mod dsp_instance;
 mod dsp_project;
@@ -60,6 +61,16 @@ fn render_resolved(
         dependencies: Vec::new(),
     };
     for target in &resolved.targets {
+        if target.kind == TargetKind::C6655
+            && resolved.instances.iter().any(|i| i.target_id == target.id)
+        {
+            c6655_ccs::generate(
+                project,
+                project.target(target.id).ok_or("目标板不存在")?,
+                &dsp_root.join(format!("target_{}", target.id)),
+                &mut result,
+            )?;
+        }
         dsp::target(
             project,
             target,
@@ -249,4 +260,59 @@ pub(super) fn c_type(kind: VariableType, dsp: bool, c6655: bool) -> &'static str
         VariableType::Double if dsp && !c6655 => "long double",
         VariableType::Double => "double",
     }
+}
+
+fn target_build(project: &Project, id: Id) -> Result<Build, String> {
+    let mut local = project.clone();
+    local.targets.retain(|t| t.id == id);
+    local.io_devices.retain(|d| d.target_id == Some(id));
+    local.algorithms.retain(|a| {
+        project
+            .device_for(a)
+            .is_some_and(|d| d.target_id == Some(id))
+    });
+    if local.algorithms.is_empty() {
+        return Err("目标没有已绑定算法".into());
+    }
+    let mut issues = Vec::new();
+    devices::validate_outputs(&local, &mut issues);
+    if let Some(issue) = issues.iter().find(|i| {
+        i.severity == Severity::Error && !(i.field == "sfun_output" && local.sfun_output.is_empty())
+    }) {
+        return Err(issue.message.clone());
+    }
+    let resolution = devices::resolve_content(&local);
+    let resolved = resolution.resolved.ok_or_else(|| {
+        resolution
+            .issues
+            .iter()
+            .map(|i| i.message.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    let target = resolved.targets.first().ok_or("找不到目标")?;
+    let root = Path::new(&project.dsp_output).join(format!("target_{id}"));
+    let mut result = Build {
+        candidates: vec![],
+        dependencies: vec![],
+    };
+    if target.kind == TargetKind::C6655 {
+        c6655_ccs::generate(&local, &local.targets[0], &root, &mut result)?;
+    }
+    dsp::target(&local, target, &resolved, &root, &mut result)?;
+    if result
+        .candidates
+        .iter()
+        .any(|c| !descendant(&root, &c.path))
+    {
+        return Err("目标文件超出工程目录".into());
+    }
+    output::validate_targets(&result)?;
+    Ok(result)
+}
+pub fn target_preview(project: &Project, id: Id) -> Result<Preview, String> {
+    output::target_preview(project, target_build(project, id)?, id)
+}
+pub fn target_commit(project: &Project, id: Id, preview: &Preview) -> Result<CommitReport, String> {
+    output::commit(preview, project, &target_build(project, id)?)
 }

@@ -21,6 +21,7 @@ pub fn project() -> Project {
         sfun_output: String::new(),
         targets: vec![
             Target {
+                ccs: Default::default(),
                 board_source: Default::default(),
                 custom_files: Vec::new(),
                 id: 1,
@@ -51,6 +52,7 @@ pub fn project() -> Project {
                 ],
             },
             Target {
+                ccs: Default::default(),
                 board_source: Default::default(),
                 custom_files: Vec::new(),
                 id: 2,
@@ -66,6 +68,7 @@ pub fn project() -> Project {
                 }],
             },
             Target {
+                ccs: Default::default(),
                 board_source: Default::default(),
                 custom_files: Vec::new(),
                 id: 3,

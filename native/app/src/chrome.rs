@@ -34,68 +34,74 @@ pub struct State {
     pub cleanup: bool,
 }
 
-pub fn menu(ui: &mut Ui) -> Option<Command> {
+pub fn menu(ui: &mut Ui, blocked: bool, toolbar: impl FnOnce(&mut Ui)) -> Option<Command> {
     let mut command = None;
     Panel::top("menu-bar")
         .resizable(false)
         .frame(widgets::menu_bar_frame())
         .show(ui, |ui| {
             MenuBar::new().ui(ui, |ui| {
-                ui.menu_button("文件", |ui| {
-                    widgets::context_menu_style(ui);
-                    for (label, icon, shortcut, action) in [
-                        ("新建项目", icons::FILE_PLUS, "Ctrl+N", Command::New),
-                        ("打开项目…", icons::FOLDER_OPEN, "Ctrl+O", Command::Open),
-                        ("保存", icons::SAVE, "Ctrl+S", Command::Save),
-                        ("另存为…", icons::SAVE_ALL, "Ctrl+Shift+S", Command::SaveAs),
-                    ] {
-                        if ui
-                            .add(widgets::context_menu_button(icon, label).shortcut_text(shortcut))
-                            .clicked()
-                        {
-                            command = Some(action);
-                            ui.close();
+                ui.add_enabled_ui(!blocked, |ui| {
+                    ui.menu_button("文件", |ui| {
+                        widgets::context_menu_style(ui);
+                        for (label, icon, shortcut, action) in [
+                            ("新建项目", icons::FILE_PLUS, "Ctrl+N", Command::New),
+                            ("打开项目…", icons::FOLDER_OPEN, "Ctrl+O", Command::Open),
+                            ("保存", icons::SAVE, "Ctrl+S", Command::Save),
+                            ("另存为…", icons::SAVE_ALL, "Ctrl+Shift+S", Command::SaveAs),
+                        ] {
+                            if ui
+                                .add(
+                                    widgets::context_menu_button(icon, label)
+                                        .shortcut_text(shortcut),
+                                )
+                                .clicked()
+                            {
+                                command = Some(action);
+                                ui.close();
+                            }
                         }
-                    }
-                    ui.separator();
-                    if menu_item(ui, icons::LOG_OUT, "退出") {
-                        command = Some(Command::Exit);
-                    }
-                });
-                ui.menu_button("项目", |ui| {
-                    widgets::context_menu_style(ui);
-                    for (icon, label, action) in [
-                        (icons::CPU, "添加板卡…", Command::AddTarget),
-                        (icons::PLUG, "添加 IoDevice…", Command::AddIoDevice),
-                        (icons::FUNCTION, "添加算法…", Command::AddAlgorithm),
-                    ] {
-                        if menu_item(ui, icon, label) {
-                            command = Some(action);
+                        ui.separator();
+                        if menu_item(ui, icons::LOG_OUT, "退出") {
+                            command = Some(Command::Exit);
                         }
-                    }
-                    ui.separator();
-                    for (icon, label, action) in [
-                        (icons::SETTINGS, "项目设置", Command::Project),
-                        (icons::CHECK, "检查配置", Command::Validate),
-                        (icons::FILE_SEARCH, "生成预览", Command::Preview),
-                        (icons::DELETE, "清理过期文件…", Command::Cleanup),
-                        (icons::MESSAGES, "查看消息", Command::Messages),
-                    ] {
-                        if menu_item(ui, icon, label) {
-                            command = Some(action);
+                    });
+                    ui.menu_button("项目", |ui| {
+                        widgets::context_menu_style(ui);
+                        for (icon, label, action) in [
+                            (icons::CPU, "添加板卡…", Command::AddTarget),
+                            (icons::PLUG, "添加 IoDevice…", Command::AddIoDevice),
+                            (icons::FUNCTION, "添加算法…", Command::AddAlgorithm),
+                        ] {
+                            if menu_item(ui, icon, label) {
+                                command = Some(action);
+                            }
                         }
-                    }
+                        ui.separator();
+                        for (icon, label, action) in [
+                            (icons::SETTINGS, "项目设置", Command::Project),
+                            (icons::CHECK, "检查配置", Command::Validate),
+                            (icons::FILE_SEARCH, "生成预览", Command::Preview),
+                            (icons::DELETE, "清理过期文件…", Command::Cleanup),
+                            (icons::MESSAGES, "配置问题", Command::Messages),
+                        ] {
+                            if menu_item(ui, icon, label) {
+                                command = Some(action);
+                            }
+                        }
+                    });
+                    ui.menu_button("帮助", |ui| {
+                        widgets::context_menu_style(ui);
+                        if menu_item(ui, icons::INFO, &format!("关于 {}", crate::APP_NAME)) {
+                            command = Some(Command::About);
+                        }
+                        ui.separator();
+                        if menu_item(ui, icons::FOLDER_OPEN, "载入示例项目") {
+                            command = Some(Command::ResetDemo);
+                        }
+                    });
                 });
-                ui.menu_button("帮助", |ui| {
-                    widgets::context_menu_style(ui);
-                    if menu_item(ui, icons::INFO, &format!("关于 {}", crate::APP_NAME)) {
-                        command = Some(Command::About);
-                    }
-                    ui.separator();
-                    if menu_item(ui, icons::FOLDER_OPEN, "载入示例项目") {
-                        command = Some(Command::ResetDemo);
-                    }
-                });
+                toolbar(ui);
             });
         });
     command

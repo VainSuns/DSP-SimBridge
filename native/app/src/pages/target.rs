@@ -9,6 +9,7 @@ pub fn show(
     id: Id,
     state: &mut PageState,
     out: &mut PageResponse,
+    environments: &[crate::ccs::Environment],
 ) {
     let Some(target) = project.targets.iter_mut().find(|target| target.id == id) else {
         return;
@@ -72,6 +73,67 @@ pub fn show(
                         out.edited |= response.changed();
                     });
                 }
+            });
+        }
+        if target.kind == TargetKind::C6655 {
+            ui.add_space(12.);
+            fields::section(ui, "CCS 工程");
+            fields::row(ui, "工程生成", |ui| {
+                out.edited |= ui
+                    .checkbox(&mut target.ccs.enabled, "生成 CCS 工程文件")
+                    .changed();
+                ui.weak("智能托管")
+                    .on_hover_text("保留本地修改，冲突时由你选择是否覆盖。");
+            });
+            ui.add_enabled_ui(target.ccs.enabled, |ui| {
+                fields::pair(ui, |ui, column| {
+                    if column == 0 {
+                        fields::row(ui, "工程名称", |ui| {
+                            out.edited |= ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut target.ccs.name)
+                                        .hint_text("自动命名")
+                                        .desired_width(f32::INFINITY),
+                                )
+                                .changed();
+                        });
+                    } else {
+                        fields::row(ui, "开发环境", |ui| {
+                            egui::ComboBox::from_id_salt(("env", id))
+                                .width(ui.available_width())
+                                .truncate()
+                                .selected_text(
+                                    environments
+                                        .iter()
+                                        .find(|e| e.id == target.ccs.environment)
+                                        .map(|e| e.label.as_str())
+                                        .unwrap_or(if target.ccs.environment.is_empty() {
+                                            "自动匹配"
+                                        } else {
+                                            "需重新关联"
+                                        }),
+                                )
+                                .show_ui(ui, |ui| {
+                                    out.edited |= ui
+                                        .selectable_value(
+                                            &mut target.ccs.environment,
+                                            String::new(),
+                                            "自动匹配",
+                                        )
+                                        .changed();
+                                    for e in environments {
+                                        out.edited |= ui
+                                            .selectable_value(
+                                                &mut target.ccs.environment,
+                                                e.id.clone(),
+                                                &e.label,
+                                            )
+                                            .changed();
+                                    }
+                                });
+                        });
+                    }
+                });
             });
         }
         ui.add_space(12.);

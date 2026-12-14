@@ -73,7 +73,7 @@ impl Plan {
                 ));
             }
             if retained {
-                if i < self.active && c.category == Category::User {
+                if i < self.active && (c.category == Category::User || c.owner == "CCS") {
                     // An accepted user file belongs to the current instance. Its edited
                     // contents must not become the template baseline.
                     let record = Entry::new(&snapshot.project, &snapshot.build.candidates[i]);
@@ -106,8 +106,13 @@ fn external_source(project: &Project, build: &Build, path: &Path) -> bool {
         })
 }
 
-pub(super) fn prepare(project: &Project, build: Build, cleanup: bool) -> Result<Preview, String> {
-    let catalog = Catalog::load(project, &build)?;
+pub(super) fn prepare(
+    project: &Project,
+    build: Build,
+    cleanup: bool,
+    scope: Option<Id>,
+) -> Result<Preview, String> {
+    let catalog = Catalog::load(project, &build, scope)?;
     let mut snapshot = preview(project, build)?;
     if cleanup {
         snapshot.files.clear();
@@ -224,7 +229,22 @@ fn plan_changes(
                     && e.custom == entry.custom
             });
             let changed_owner = old.is_some() && !same_owner;
-            let local_change = old.is_none_or(|e| e.sha256 != digest(bytes));
+            let xml = if c.owner == "CCS" {
+                crate::ccs::xml_digest(bytes)
+            } else {
+                None
+            };
+            let local_change =
+                old.is_none_or(|e| e.sha256 != digest(bytes) && (xml.is_none() || xml != e.xml));
+            if c.owner == "CCS"
+                && same_owner
+                && (xml.is_some() && xml == entry.xml
+                    || old.is_some_and(|e| e.sha256 == entry.sha256))
+            {
+                file.action = Action::Keep;
+                file.note = "保留 CCS 本地设置".into();
+                continue;
+            }
             let external = matches!(
                 c.origin,
                 Some(
@@ -328,7 +348,9 @@ fn plan_stale(
                         .is_some_and(|t| t.board_source.mode == SourceMode::Manual)
                 }
             });
-        let (action, choices, note) = if manual {
+        let (action, choices, note) = if entry.owner == "CCS" && !cleanup {
+            (Action::Keep, vec![], "保留未启用的工程配置")
+        } else if manual {
             (
                 Action::Detach,
                 vec![Action::Detach, Action::Archive],

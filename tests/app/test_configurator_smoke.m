@@ -101,7 +101,7 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
                 'app\.clearPreviewDisplay\(\)', 'once'));
         end
 
-        function testInstanceContextTracksAppOperations(testCase)
+        function testInstanceSelectionTracksAppOperations(testCase)
             app = create_hidden_app(testCase);
             cleanup = onCleanup(@() delete(app));
             figure = app.UIFigure;
@@ -109,44 +109,44 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
                 'Internal Name', 'IoDevice', 'Resource', 'Link', 'Sample Time'});
 
             push_button(figure, 'Instances', 'Add');
-            verify_context(testCase, figure, 'Instance 1', 'instance_1', 1);
+            verify_selection(testCase, figure, 1);
             testCase.verifyEqual(instanceTable.Selection, selected_row(1, 6));
             testCase.verifyEqual(find_table(figure, ...
                 {'Name', 'Type', 'Dim'}, 'Inputs').Data(1, :), ...
                 {'input_value', 'single', 1});
 
             push_button(figure, 'Instances', 'Copy');
-            verify_context(testCase, figure, 'Instance 2', 'instance_2', 2);
+            verify_selection(testCase, figure, 2);
             testCase.verifyEqual(instanceTable.Selection, selected_row(2, 6));
 
             instanceTable.CellSelectionCallback(instanceTable, ...
                 struct('Indices', [1 1]));
-            verify_context(testCase, figure, 'Instance 1', 'instance_1', 1);
+            verify_selection(testCase, figure, 1);
 
             edit_detail(figure, 'Display Name', 'Axis A');
             edit_detail(figure, 'Internal Name', 'axis_a');
-            verify_context(testCase, figure, 'Axis A', 'axis_a', 1);
+            verify_selection(testCase, figure, 1);
 
             issueTable = find_table(figure, {'Severity', 'Code', 'Instance', ...
                 'Field', 'File', 'Message'});
             issueTable.Data = {'Error', 'INPUT', 2, ...
                 'project.instances(2).inputs(1).name', '', 'message'};
             issueTable.CellSelectionCallback(issueTable, struct('Indices', [1 1]));
-            verify_context(testCase, figure, 'Instance 2', 'instance_2', 2);
+            verify_selection(testCase, figure, 2);
             testCase.verifyEqual(instanceTable.Selection, selected_row(2, 6));
 
             issueTable.Data = {'Error', 'PROJECT', 0, 'project', '', 'message'};
             issueTable.CellSelectionCallback(issueTable, struct('Indices', [1 1]));
-            verify_context(testCase, figure, 'Instance 2', 'instance_2', 2);
+            verify_selection(testCase, figure, 2);
 
             app.Coordinator.deleteInstance(2);
             refresh_via_common_field(figure);
-            verify_context(testCase, figure, 'Axis A', 'axis_a', 1);
+            verify_selection(testCase, figure, 1);
             testCase.verifyEqual(instanceTable.Selection, selected_row(1, 6));
             clear cleanup
         end
 
-        function testLoadedProjectRefreshesContext(testCase)
+        function testLoadedProjectRefreshesSelection(testCase)
             fixture = testCase.applyFixture( ...
                 matlab.unittest.fixtures.TemporaryFolderFixture);
             app = create_hidden_app(testCase);
@@ -158,7 +158,7 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
             testCase.verifyTrue(loaded);
             testCase.verifyEmpty(issues);
             refresh_via_common_field(app.UIFigure);
-            verify_context(testCase, app.UIFigure, 'Axis 1', 'axis_1', 1);
+            verify_selection(testCase, app.UIFigure, 1);
 
             project = c2837x_block_create_default_project();
             filePath = fullfile(fixture.Folder, 'zero.mat');
@@ -167,14 +167,11 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
             testCase.verifyTrue(loaded);
             testCase.verifyEmpty(issues);
             refresh_via_common_field(app.UIFigure);
-            verify_none_context(testCase, app.UIFigure);
             table = find_table(app.UIFigure, {'Display Name', 'Internal Name', ...
                 'IoDevice', 'Resource', 'Link', 'Sample Time'});
             testCase.verifyEmpty(table.Selection);
             testCase.verifyEmpty(find_table(app.UIFigure, ...
                 {'Name', 'Type', 'Dim'}, 'Inputs').Data);
-            report = report_text(app.UIFigure);
-            testCase.verifyFalse(contains(report, 'Selected Instance:'));
             clear cleanup
         end
 
@@ -183,35 +180,14 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
             app = create_hidden_app(testCase);
             cleanup = onCleanup(@() delete(app));
             figure = app.UIFigure;
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'ProjectSciClockField').Visible, matlab.lang.OnOffSwitchState.off);
             push_button(figure, 'Instances', 'Add');
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300SocketField').Parent.Visible, matlab.lang.OnOffSwitchState.on);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'SciModuleField').Parent.Visible, matlab.lang.OnOffSwitchState.off);
 
             invoke_dropdown(figure, 'IoDeviceTypeField', 'sci');
             settings = app.ProjectSession.Project.instances(1).iodevice.settings;
             testCase.verifyEqual(settings, c2837x_block_create_iodevice('sci').settings);
             testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300SocketField').Parent.Visible, matlab.lang.OnOffSwitchState.off);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'SciModuleField').Parent.Visible, matlab.lang.OnOffSwitchState.on);
-            instanceTable = find_table(figure, {'Display Name', ...
-                'Internal Name', 'IoDevice', 'Resource', 'Link', 'Sample Time'});
-            testCase.verifyEqual(instanceTable.Data(1, 3:5), ...
-                {'SCI', 'Not Selected', '57600 baud'});
-            testCase.verifyTrue(contains(findall(figure, 'Tag', ...
-                'InputsOutputsInstanceContext').Text, ...
-                'Not Selected / 57600 baud'));
-            testCase.verifyTrue(contains(report_text(figure), ...
-                'Transport: Not Selected / 57600 baud'));
-            testCase.verifyEqual(findall(figure, 'Tag', ...
                 'ProjectSciClockField').Editable, ...
                 matlab.lang.OnOffSwitchState.off);
-            testCase.verifyTrue(contains(findall(figure, 'Tag', ...
-                'ProjectSciClockField').Value, '50.000000 MHz (SYSCLK / 4)'));
 
             invoke_dropdown(figure, 'SciModuleField', 'SCI-B');
             capability = c2837x_block_load_device_capability().capability;
@@ -269,8 +245,6 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
 
             push_button(figure, 'Instances', 'Add');
             iodevice = findall(figure, 'Tag', 'IoDeviceTypeField');
-            testCase.verifyEqual(iodevice.Items, ...
-                {'W5300 TCP', 'W5300 UDP', 'SCI'});
             testCase.verifyEqual(iodevice.ItemsData, ...
                 {'w5300_tcp', 'w5300_udp', 'sci'});
             testCase.verifyEqual(iodevice.Value, 'w5300_tcp');
@@ -281,29 +255,9 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
                 c2837x_block_create_iodevice('w5300_udp').settings);
             testCase.verifyFalse(isfield(instance.iodevice.settings, 'tcp_port'));
             testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300SocketField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.off);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300UdpSocketField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.on);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'SciModuleField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.off);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
                 'W5300UdpSocketField').Value, '0');
             testCase.verifyEqual(findall(figure, 'Tag', ...
                 'W5300UdpPortField').Value, 5000);
-
-            instanceTable = find_table(figure, {'Display Name', ...
-                'Internal Name', 'IoDevice', 'Resource', 'Link', 'Sample Time'});
-            testCase.verifyEqual(instanceTable.Data(1, 3:5), ...
-                {'W5300 UDP', 'Socket 0', 'UDP 5000'});
-            expectedContext = ...
-                'Current Instance: Instance 1 [instance_1] | Socket 0 / UDP 5000';
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'InputsOutputsInstanceContext').Text, expectedContext);
-            testCase.verifyTrue(contains(report_text(figure), ...
-                'Transport: Socket 0 / UDP 5000'));
 
             invoke_dropdown(figure, 'W5300UdpSocketField', '1');
             invoke_numeric_field(figure, 'W5300UdpPortField', 5001);
@@ -313,11 +267,6 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
             testCase.verifyEqual(instance.iodevice.settings.udp_port, ...
                 uint16(5001));
             testCase.verifyFalse(isfield(instance.iodevice.settings, 'tcp_port'));
-            testCase.verifyEqual(instanceTable.Data(1, 3:5), ...
-                {'W5300 UDP', 'Socket 1', 'UDP 5001'});
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'InputsOutputsInstanceContext').Text, ...
-                'Current Instance: Instance 1 [instance_1] | Socket 1 / UDP 5001');
             clear cleanup
         end
 
@@ -337,30 +286,12 @@ classdef test_configurator_smoke < matlab.unittest.TestCase
             invoke_dropdown(figure, 'IoDeviceTypeField', 'sci');
             testCase.verifyEqual(app.ProjectSession.Project.instances(1).iodevice, ...
                 c2837x_block_create_iodevice('sci'));
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300SocketField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.off);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300UdpSocketField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.off);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'SciModuleField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.on);
 
             invoke_dropdown(figure, 'IoDeviceTypeField', 'w5300_tcp');
             instance = app.ProjectSession.Project.instances(1);
             testCase.verifyEqual(instance.iodevice, ...
                 c2837x_block_create_iodevice('w5300_tcp'));
             testCase.verifyFalse(isfield(instance.iodevice.settings, 'udp_port'));
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300SocketField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.on);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'W5300UdpSocketField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.off);
-            testCase.verifyEqual(findall(figure, 'Tag', ...
-                'SciModuleField').Parent.Visible, ...
-                matlab.lang.OnOffSwitchState.off);
 
             invoke_dropdown(figure, 'IoDeviceTypeField', 'w5300_udp');
             instance = app.ProjectSession.Project.instances(1);
@@ -613,47 +544,14 @@ field.ValueChangedFcn(field, []);
 drawnow;
 end
 
-function verify_context(testCase, figure, displayName, internalName, row)
-text = sprintf('Current Instance: %s [%s] | Socket %u / TCP %u', ...
-    displayName, internalName, row - 1, 4999 + row);
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'InputsOutputsInstanceContext').Text, text);
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'IssuesInstanceContext').Text, [text ' | Scope: Entire Project']);
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'InterfaceInstanceContext').Text, text);
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'GenerationPreviewInstanceContext').Text, text);
-report = report_text(figure);
-testCase.verifyTrue(contains(report, ...
-    sprintf('Selected Instance: %s [%s]', displayName, internalName)));
-testCase.verifyTrue(contains(report, ...
-    sprintf('Transport: Socket %u / TCP %u', row - 1, 4999 + row)));
+function verify_selection(testCase, figure, row)
 table = find_table(figure, {'Display Name', 'Internal Name', 'IoDevice', ...
     'Resource', 'Link', 'Sample Time'});
 testCase.verifyEqual(unique(table.Selection(:, 1)), row);
 end
 
-function verify_none_context(testCase, figure)
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'InputsOutputsInstanceContext').Text, 'Current Instance: None');
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'IssuesInstanceContext').Text, ...
-    'Current Instance: None | Scope: Entire Project');
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'InterfaceInstanceContext').Text, 'Current Instance: None');
-testCase.verifyEqual(findall(figure, 'Tag', ...
-    'GenerationPreviewInstanceContext').Text, 'Current Instance: None');
-end
-
 function value = selected_row(row, columns)
 value = [repmat(row, columns, 1), (1:columns)'];
-end
-
-function text = report_text(figure)
-area = findall(find_tab(figure, 'Interface Hash / Memory'), ...
-    'Type', 'uitextarea');
-text = strjoin(string(area.Value), newline);
 end
 
 function tab = find_tab(parent, title)

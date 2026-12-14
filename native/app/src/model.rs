@@ -139,6 +139,8 @@ impl TargetKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
+    #[serde(default, skip_serializing_if = "crate::ccs::Settings::implicit")]
+    pub ccs: crate::ccs::Settings,
     #[serde(default, skip_serializing_if = "SourceConfig::is_default")]
     pub board_source: SourceConfig,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

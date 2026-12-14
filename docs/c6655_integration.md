@@ -5,18 +5,26 @@ C6655 使用 Core 0 上的专用 PIL 固件。SYS/BIOS 和 TI NIMU 处理 EMAC R
 ## 板卡与 SDK
 
 - 参考板为 SOM-TL665xF。Bootloader 或 GEL 负责 CPU PLL 和 DDR3。工程中的主频和 DDR3 参数必须与硬件设置一致。
-- 固定依赖为 MCSDK 2.1.2.6、PDK C6657 1.1.2.6、NDK 2.21.02.43、SYS/BIOS 6.33.06.50 和 XDCtools 3.23.04.60。参考环境为 CCS 9.3 和 C6000 Compiler 8.3.5。
+- 使用 CCS 9.3、C6000 Compiler 8.3.5、XDCtools 3.60.02.34 和同一 Processor SDK RTOS C665x 目录下的 SYS/BIOS 6.76.03.01、NDK 3.61.01.01、PDK 2.0.16。不要混入旧 MCSDK 的头文件或库。
 - 内置和外部源码模式使用 `board/c6655_board.c`。手动导入模式下由用户提供实现，接口见 `board/c6655_board.h`。启动前的 GPIO、硬件复位和 SERDES 配置放在 `c6655_board_init`。每次 MDIO 打开后通过 `c6655_board_phy_init` 初始化外部 PHY，默认实现不写寄存器。EMAC 负责 MDIO 和 SGMII 控制器，板级代码无需重复初始化。
 - 默认 PHY 地址为 1，MAC 来自 eFuse。选择板级 MAC 时需实现 `c6655_board_get_mac`，默认返回失败。三个接口均以 0 表示成功。
 
-## CCS 手动编译
+## 从工作台生成并编译
 
-1. 建立独立的 C66x SYS/BIOS 工程，选择小端 EABI、C99、RTSC Target `ti.targets.elf.C66` 和 Platform `ti.platforms.evm6657`。通过 RTSC 加载上述 BIOS、NDK、PDK 和 XDCtools。
-2. 将单个 `target_<id>` 目录作为链接文件夹加入工程，保持 `project/pil_main.c` 和 `project/c6655.cfg` 各一份。排除工程向导生成的入口、CFG 及重复的内存布局文件。链接文件夹的上级目录包含其他板卡及归档文件，不要一同加入。
-3. 在所有编译配置中定义构建变量 `PIL_ROOT` 和 `PDK_PACKAGES`，分别指向该板卡的实际生成目录和 PDK 的 `packages` 目录。设置宏 `PIL_TARGET_C6655`、`C665_PLATFORMS`、`SOC_C6657`、`C6657`。
-4. 在 RTSC 的搜索路径之外加入 `${PIL_ROOT}`、`${PIL_ROOT}/core`、`${PIL_ROOT}/instances`、`${PIL_ROOT}/custom`、`${PDK_PACKAGES}/ti/csl`。驱动私有宏由 `drivers/ti/pil_ti_driver_config.h` 提供。
-5. CCS 编译 `drivers/ti` 下的四个适配源码。保留 CFG 对 EMAC 库的引用，避免再添加 SDK 原版源码。外部源码会复制到生成目录。手动导入的实现及其 BSP 依赖由 CCS 引入，可用 `sources.json` 核对生成的源文件。已有板级接口实现时，只保留一套实现参与编译。
-6. 重新生成后刷新 CCS 工程并手动构建。首次接管旧输出时检查残留的 CFG、驱动和构建目录。新增算法无需单独添加实例头文件路径。
+1. 在菜单栏右侧打开「设置」，在左侧选择或添加开发环境，在右侧设置 CCS 根目录（包含 `ccs` 和 `xdctools_3_60_02_34_core`）和 SDK 根目录（包含 `bios_6_76_03_01`、`pdk_c665x_2_0_16`、`ndk_3_61_01_01`）。点击「检查环境」，再点「应用」。自动检测只查常用安装位置。配置保存到本机 `%LOCALAPPDATA%/C2837xBlock/environments.json`。
+2. 在项目树中选择 C6655 板卡，在「CCS 工程」区启用「生成 CCS 工程文件」。填写英文工程名或留空自动命名。环境可自动匹配，存在多套时选择具体环境。工程配置随项目保存，生成后的 XML 包含本机 SDK 路径，换机后需重新生成。
+3. 通过「构建 → DSP 输出目录」选择输出根目录，切换为全部目标、当前目标或勾选多块板。点击「构建 → 生成工程」仅写 DSP，原有「生成预览」仍可同时导出 Host。首次接管已有目录及文件冲突时请核对差异。选择覆盖会先归档冲突文件到输出根目录下的 `.pil-archive`。算法跨板迁移请用完整生成预览核对两块板的文件。
+4. 选择 Debug 或 Release，点击「生成并编译」。「构建 → 增量编译」使用已有工程。「构建」菜单还提供全量重建、清理和重建工作空间。不要同时在外部 IDE 构建同一目标。停止构建后如遇工作空间锁或残留产物，确认外部 CCS 已退出，再重建工作空间和全量构建。
+5. 点击菜单栏右侧「输出」展开编辑区底部的面板。拖动面板上边缘可调整高度，状态栏与项目树保持原位。切换标签、收起再展开均保留高度。在「问题」中点击带文件行号的 TI 编译诊断可查看源码上下文。构建结果显示每个目标的耗时和产物位置，输出在 `target_<id>/Debug` 或 `target_<id>/Release`。出现错误时检查原始日志。
+6. 工作台在 `%LOCALAPPDATA%/C2837xBlock/workspaces` 下按项目、板卡和开发环境创建独立工作空间。重建会启用新的工作空间，保留旧数据。不会复制工程源码。F28377D 只生成源码，跳过 CCS 构建。
+
+## 使用 CCS IDE
+
+在 CCS 9.3 使用 Import CCS Projects，选择单个 `target_<id>`。保持工程原位置，避免导入归档或其他板卡。工程包含 .project、.ccsproject、.cproject 和 project/c6655.cfg，已配置 C66 小端 EABI、evm6657 RTSC 平台、目标宏、POSIX 和 SDK 搜索路径。手动导入模式需要自行补齐实现和依赖。使用外部编辑器改动源码后在 IDE 刷新。不要再次添加 SDK 自带的 EMAC、NIMU 源码。
+
+## 开发者回归
+
+在 `native` 下运行 `cargo test -p pil-workbench`。已安装配套工具链时，运行 `cargo test -p pil-workbench ccs_smoke -- --ignored --nocapture`，测试会打印并保留独立临时目录，供核对产物和链接记录。
 
 ## 链接核对
 
@@ -34,5 +42,3 @@ C6655 使用 Core 0 上的专用 PIL 固件。SYS/BIOS 和 TI NIMU 处理 EMAC R
 - **仿真异常退出后立即重跑失败。** UDP 会话清理有超时，详见 [UDP 停止与超时](simulink_mex_user_guide.md#udp-停止与超时)。
 
 已使用 TI 工具链完成编译、链接及 map 核对。冷启动、断链恢复及 16 路运行时延仍需实机确认。
-
-[TI NDK 2.21 用户指南](https://downloads.ti.com/dsps/dsps_public_sw/sdo_sb/targetcontent/ndk/2_21_00_32/exports/ndk_2_21_00_32/docs/spru523h.pdf)

@@ -1,7 +1,7 @@
 #include "c6655_nimu_lifecycle.h"
 #include <ti/ndk/inc/stkmain.h>
 
-/* MCSDK 2.1 NIMU owns one EMAC interface. Keep the original driver and only
+/* The local NIMU owns one EMAC interface. Keep the original driver and only
    complete its missing private-data cleanup after its stop has quiesced DMA. */
 static int (*driver_init)(STKEVENT_Handle event);
 static int (*driver_stop)(NETIF_DEVICE *device);

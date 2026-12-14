@@ -61,11 +61,12 @@ pub fn show(
     project: &mut Project,
     selection: Selection,
     state: &mut PageState,
+    environments: &[crate::ccs::Environment],
 ) -> PageResponse {
     let mut response = PageResponse::default();
     ui.push_id(format!("{selection:?}"), |ui| match selection {
         Selection::Project => project::show(ui, project, state, &mut response),
-        Selection::Target(id) => target::show(ui, project, id, state, &mut response),
+        Selection::Target(id) => target::show(ui, project, id, state, &mut response, environments),
         Selection::Peripheral { target, peripheral } => {
             peripheral::show(ui, project, target, peripheral, state, &mut response)
         }

@@ -26,6 +26,8 @@ pub(super) struct Entry {
     pub custom: bool,
     pub owner: String,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xml: Option<String>,
 }
 impl Entry {
     pub fn new(project: &Project, c: &Candidate) -> Self {
@@ -44,6 +46,11 @@ impl Entry {
             },
             custom: matches!(c.origin, Some(SourceOrigin::Custom)),
             sha256: digest(&c.bytes),
+            xml: if c.owner == "CCS" {
+                crate::ccs::xml_digest(&c.bytes)
+            } else {
+                None
+            },
         }
     }
 }
@@ -69,6 +76,7 @@ struct Manifest {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Catalog {
+    scope: Option<Id>,
     pub old: BTreeMap<PathBuf, Entry>,
     pub documents: BTreeMap<PathBuf, Option<Vec<u8>>>,
     pub groups: BTreeSet<PathBuf>,
@@ -102,12 +110,18 @@ pub(super) fn split<'a>(root: &Path, path: &'a Path) -> Option<(&'a str, &'a Pat
 }
 
 impl Catalog {
-    pub fn load(project: &Project, build: &Build) -> Result<Self, String> {
+    pub fn load(project: &Project, build: &Build, scope: Option<Id>) -> Result<Self, String> {
         uuid::Uuid::parse_str(&project.project_id).map_err(|_| "工程标识无效。")?;
-        let mut catalog = Self::default();
+        let mut catalog = Self {
+            scope,
+            ..Self::default()
+        };
         let mut known = BTreeSet::new();
         for (root, output) in roots(project) {
             let dsp = output == "DSP";
+            if scope.is_some() && !dsp {
+                continue;
+            }
             let index_path = root.join(INDEX);
             let original = state(&index_path)?;
             let indexed = if let Some(bytes) = &original {
@@ -161,6 +175,9 @@ impl Catalog {
                 {
                     return Err(format!("输出清单目录无效或重复：{name}"));
                 }
+                if scope.is_some() && scope != id {
+                    continue;
+                }
                 let folder = root.join(&name);
                 let path = folder.join(LIST);
                 let raw = state(&path)?;
@@ -182,7 +199,13 @@ impl Catalog {
                     }
                     for (relative, entry) in list.files {
                         let full = folder.join(&relative);
-                        if !relative.split('/').all(crate::sources::valid_component)
+                        if !(relative.split('/').all(crate::sources::valid_component)
+                            || (dsp
+                                && entry.owner == "CCS"
+                                && matches!(
+                                    relative.as_str(),
+                                    ".project" | ".cproject" | ".ccsproject"
+                                )))
                             || entry.sha256.len() != 64
                             || !entry.sha256.bytes().all(|b| b.is_ascii_hexdigit())
                             || !known.insert(path_key(&full))
@@ -233,6 +256,9 @@ impl Catalog {
     ) -> Result<(), String> {
         self.verify()?;
         for (root, output) in roots(project) {
+            if self.scope.is_some() && output != "DSP" {
+                continue;
+            }
             let mut index = Index {
                 version: 1,
                 counters: project.counters,
@@ -240,6 +266,17 @@ impl Catalog {
                 output: output.into(),
                 directories: BTreeSet::new(),
             };
+            if let Some(id) = self.scope
+                && let Some(raw) = &self.documents[&root.join(INDEX)]
+            {
+                let previous: Index = parse(raw, &root.join(INDEX))?;
+                index.directories.extend(
+                    previous
+                        .directories
+                        .into_iter()
+                        .filter(|s| target_id(s) != Some(id)),
+                );
+            }
             for folder in self.groups.iter().filter(|g| g.parent() == Some(root)) {
                 let name = folder.file_name().unwrap().to_str().unwrap().to_owned();
                 let path = folder.join(LIST);
@@ -327,7 +364,19 @@ fn scan(
             continue;
         }
         if kind.is_dir() {
-            scan(&path, managed, warnings)?;
+            if !(folder.join(".ccsproject").is_file()
+                && matches!(
+                    entry.file_name().to_str(),
+                    Some("Debug" | "Release" | ".settings" | "configPkg")
+                ))
+                && !(folder.ends_with("project")
+                    && path.ends_with("src")
+                    && folder
+                        .parent()
+                        .is_some_and(|p| p.join(".ccsproject").is_file()))
+            {
+                scan(&path, managed, warnings)?;
+            }
         } else if path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
             matches!(
                 s.to_ascii_lowercase().as_str(),

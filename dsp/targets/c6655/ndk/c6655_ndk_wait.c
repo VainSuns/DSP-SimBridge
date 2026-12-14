@@ -7,7 +7,7 @@ int c6655_ndk_wait(void *context, C6655IoWaitItem *items, Uint16 count, Uint32 w
     int have_time = 0;
     Uint16 i;
     int ready = 0, result;
-    INT32 timeout;
+    int32_t timeout;
     (void)count; /* Count and binding are checked once by firmware assembly. */
     for (i = 0; i < wait->count; ++i) {
         C6655NdkUdpChannel *channel = wait->channels[i];
@@ -49,7 +49,7 @@ int c6655_ndk_wait(void *context, C6655IoWaitItem *items, Uint16 count, Uint32 w
     if (ready) wait_us = 0;
     /* NDK UDP is always writable; send backpressure uses the runner's 1 ms retry. */
     timeout = wait_us == C6655_WAIT_FOREVER ? POLLINFTIM :
-              (INT32)(wait_us / 1000u + (wait_us % 1000u != 0));
+              (int32_t)(wait_us / 1000u + (wait_us % 1000u != 0));
     result = fdPoll(wait->poll, wait->count, timeout);
     if (result < 0) return -1;
     for (i = 0; i < wait->count; ++i) {

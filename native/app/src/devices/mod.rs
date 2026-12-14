@@ -641,6 +641,7 @@ mod tests {
             )
             .unwrap(),
             targets: vec![Target {
+                ccs: Default::default(),
                 board_source: Default::default(),
                 custom_files: Vec::new(),
                 id: 1,

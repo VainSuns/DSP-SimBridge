@@ -28,7 +28,7 @@ static void network_close(void)
 void c6655_network_request_stop(void) { NC_NetStop(-1); }
 void c6655_network_task(UArg a0, UArg a1)
 {
-    HANDLE config;
+    void *config;
     CI_IPNET network;
     CI_ROUTE route;
     int result;
@@ -45,12 +45,12 @@ void c6655_network_task(UArg a0, UArg a1)
     memset(&network, 0, sizeof(network));
     network.IPAddr = inet_addr(C6655_IP_ADDRESS);
     network.IPMask = inet_addr(C6655_IP_MASK);
-    result = CfgAddEntry(config, CFGTAG_IPNET, 1, 0, sizeof(network), (UINT8 *)&network, 0);
+    result = CfgAddEntry(config, CFGTAG_IPNET, 1, 0, sizeof(network), (uint8_t *)&network, 0);
     if (result < 0) goto cleanup;
     memset(&route, 0, sizeof(route));
     route.IPGateAddr = inet_addr(C6655_IP_GATEWAY);
     if (route.IPGateAddr) {
-        result = CfgAddEntry(config, CFGTAG_ROUTE, 0, 0, sizeof(route), (UINT8 *)&route, 0);
+        result = CfgAddEntry(config, CFGTAG_ROUTE, 0, 0, sizeof(route), (uint8_t *)&route, 0);
         if (result < 0) goto cleanup;
     }
     result = c6655_nimu_prepare();

@@ -51,8 +51,8 @@
  */
 
 #include "pil_ti_driver_config.h"
-#include <csl_sgmii.h>
-#include <csl_emac.h>
+#include <ti/csl/src/ip/sgmii/V3/csl_sgmii.h>
+#include <ti/csl/csl_emac.h>
 /* Hardware Platform Configuration Header. */
 #include <ti/drv/emac/emac_hwcfg.h>
 /* EMAC Driver API Header. */

@@ -20,8 +20,8 @@ pub(crate) fn install(ctx: &egui::Context) {
         }
         // Local TTC name/OS2 tables confirm face 1 is Microsoft YaHei UI Regular,
         // weight 400 (face 0 is Microsoft YaHei). No collection index is guessed.
-        if load(&mut fonts, &directory, "Windows CJK UI", "msyh.ttc", 1) {
-            regular.push("Windows CJK UI".into());
+        let cjk = if load(&mut fonts, &directory, "Windows CJK UI", "msyh.ttc", 1) {
+            Some("Windows CJK UI")
         } else if load(
             &mut fonts,
             &directory,
@@ -29,7 +29,18 @@ pub(crate) fn install(ctx: &egui::Context) {
             "simhei.ttf",
             0,
         ) {
-            regular.push("Windows CJK fallback".into());
+            Some("Windows CJK fallback")
+        } else {
+            None
+        };
+        if let Some(name) = cjk {
+            regular.push(name.into());
+            // Keep the code font first so Latin text and log columns stay aligned.
+            fonts
+                .families
+                .entry(FontFamily::Monospace)
+                .or_default()
+                .push(name.into());
         }
         // This system has Segoe UI Semibold (600), but no CJK Medium face.
         // The semantic Medium family therefore retains Regular CJK fallback;

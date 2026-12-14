@@ -1,6 +1,6 @@
 //! On-demand configuration messages; selecting an item locates its source.
 use crate::model::{Issue, Project, Selection, Severity};
-use egui::{RichText, Ui};
+use egui::RichText;
 use simbridge_ui::{icons, theme, widgets};
 
 #[derive(Default)]
@@ -10,37 +10,6 @@ pub struct Messages {
 }
 
 impl Messages {
-    pub fn button(&mut self, ui: &mut Ui, issues: &[Issue]) {
-        let color = if issues.iter().any(|issue| issue.severity == Severity::Error) {
-            theme::ERROR
-        } else if issues.is_empty() {
-            theme::MUTED
-        } else {
-            theme::WARNING
-        };
-        let label = if issues.is_empty() {
-            "消息".to_owned()
-        } else {
-            format!("消息 {}", issues.len())
-        };
-        if ui
-            .add(
-                egui::Button::new((
-                    icons::centered_glyph(icons::MESSAGES, 14., Some(color)),
-                    RichText::new(label).color(color),
-                ))
-                .small()
-                .gap(5.)
-                .min_size(egui::vec2(24., 22.))
-                .frame_when_inactive(self.open)
-                .selected(self.open),
-            )
-            .clicked()
-        {
-            self.open = !self.open;
-        }
-    }
-
     pub fn show<'a>(
         &mut self,
         ctx: &egui::Context,
@@ -54,7 +23,7 @@ impl Messages {
         let mut open = self.open;
         let mut selected = None;
         let height = (ctx.content_rect().height() - status_height - 24.).clamp(0., 420.);
-        egui::Window::new("消息")
+        egui::Window::new("配置问题")
             .id(egui::Id::unique("configuration-messages"))
             .open(&mut open)
             .anchor(egui::Align2::RIGHT_BOTTOM, [-12., -status_height - 8.])
@@ -126,7 +95,7 @@ impl Messages {
                             ui.separator();
                         }
                         if count == 0 {
-                            ui.label("暂无消息");
+                            ui.label("暂无配置问题");
                         }
                     });
             });
