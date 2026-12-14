@@ -3,12 +3,19 @@
 use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
+#[derive(Clone, Copy, PartialEq)]
+enum Filter {
+    Project,
+    Source,
+    Custom,
+}
+#[cfg(windows)]
 fn pick_filtered(
     save: bool,
     suggested: &Path,
     owner: isize,
-    source: bool,
-) -> Result<Option<PathBuf>, String> {
+    filter: Filter,
+) -> Result<Vec<PathBuf>, String> {
     use std::{
         ffi::OsString,
         os::windows::ffi::{OsStrExt, OsStringExt},
@@ -16,9 +23,9 @@ fn pick_filtered(
     use windows_sys::Win32::{
         Foundation::HWND,
         UI::Controls::Dialogs::{
-            CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER,
-            OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
-            OPENFILENAMEW,
+            CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_ALLOWMULTISELECT,
+            OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
+            OFN_PATHMUSTEXIST, OPENFILENAMEW,
         },
     };
 
@@ -39,7 +46,11 @@ fn pick_filtered(
     }
     file[..name.len()].copy_from_slice(&name);
 
-    let filter = if source {
+    let source = filter != Filter::Project;
+    let multiple = filter == Filter::Custom;
+    let filter = if multiple {
+        "C 源文件与头文件 (*.c, *.h)\0*.c;*.h\0\0".to_owned()
+    } else if source {
         "C 源文件 (*.c)\0*.c\0\0".to_owned()
     } else {
         format!("{} 项目 (*.json)\0*.json\0\0", crate::APP_NAME)
@@ -48,7 +59,9 @@ fn pick_filtered(
     let extension: Vec<u16> = (if source { "c\0" } else { "json\0" })
         .encode_utf16()
         .collect();
-    let title: Vec<u16> = (if save {
+    let title: Vec<u16> = (if source {
+        "选择源码文件\0"
+    } else if save {
         "保存项目\0"
     } else {
         "打开项目\0"
@@ -67,6 +80,7 @@ fn pick_filtered(
         Flags: OFN_EXPLORER
             | OFN_PATHMUSTEXIST
             | OFN_NOCHANGEDIR
+            | if multiple { OFN_ALLOWMULTISELECT } else { 0 }
             | if save {
                 OFN_OVERWRITEPROMPT
             } else {
@@ -88,7 +102,7 @@ fn pick_filtered(
         // This API distinguishes cancellation (zero) from a dialog failure.
         let code = unsafe { CommDlgExtendedError() };
         return if code == 0 {
-            Ok(None)
+            Ok(Vec::new())
         } else {
             Err(format!("文件对话框失败（错误码 0x{code:08X}）。"))
         };
@@ -101,7 +115,16 @@ fn pick_filtered(
 
     // Keep exactly the path confirmed by the dialog, including its default
     // extension and overwrite prompt; never change the destination afterwards.
-    Ok(Some(PathBuf::from(OsString::from_wide(&file[..end]))))
+    let first = PathBuf::from(OsString::from_wide(&file[..end]));
+    if multiple && file.get(end + 1).is_some_and(|next| *next != 0) {
+        Ok(file[end + 1..]
+            .split(|v| *v == 0)
+            .take_while(|s| !s.is_empty())
+            .map(|s| first.join(OsString::from_wide(s)))
+            .collect())
+    } else {
+        Ok(vec![first])
+    }
 }
 
 #[cfg(not(windows))]
@@ -111,14 +134,22 @@ pub fn pick(_save: bool, _suggested: &Path, _owner: isize) -> Result<Option<Path
 
 #[cfg(windows)]
 pub fn pick(save: bool, suggested: &Path, owner: isize) -> Result<Option<PathBuf>, String> {
-    pick_filtered(save, suggested, owner, false)
+    Ok(pick_filtered(save, suggested, owner, Filter::Project)?.pop())
 }
 #[cfg(windows)]
 pub fn source(suggested: &Path, owner: isize) -> Result<Option<PathBuf>, String> {
-    pick_filtered(false, suggested, owner, true)
+    Ok(pick_filtered(false, suggested, owner, Filter::Source)?.pop())
 }
 #[cfg(not(windows))]
 pub fn source(_suggested: &Path, _owner: isize) -> Result<Option<PathBuf>, String> {
+    Err("此平台不支持文件选择。".into())
+}
+#[cfg(windows)]
+pub fn custom(owner: isize) -> Result<Vec<PathBuf>, String> {
+    pick_filtered(false, Path::new(""), owner, Filter::Custom)
+}
+#[cfg(not(windows))]
+pub fn custom(_owner: isize) -> Result<Vec<PathBuf>, String> {
     Err("此平台不支持文件选择。".into())
 }
 #[cfg(windows)]

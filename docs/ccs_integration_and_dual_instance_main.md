@@ -1,6 +1,6 @@
 # F28377D 的 CCS 集成与双实例入口
 
-将 PIL Workbench V5 生成的 F28377D 源码加入现有 CPU1 板级 CCS 工程。W5300/TCP、W5300/UDP 和 SCI 按板卡实际使用的 IoDevice 生成。C6655 固件使用 [独立构建脚本](c6655_integration.md)。
+将 PIL Workbench V5 生成的 F28377D 源码加入现有 CPU1 板级 CCS 工程。W5300/TCP、W5300/UDP 和 SCI 按板卡实际使用的 IoDevice 生成。C6655 固件参见 [CCS 手动编译](c6655_integration.md)。
 
 ## 1. 生成输出与编译边界
 
@@ -98,20 +98,10 @@ instances/<internal_name>/<internal_name>_config.c
 instances/<internal_name>/<internal_name>_io.c
 ~~~
 
-当前支持三种 algorithm mode：
-
-- generated_example：生成实例 algorithm source，CCS 编译当前 Generate
-  输出的实例 algorithm source；
-- external_copy：读取 source_path 指向的外部 C 源，并将内容作为当前
-  Generate 的实例 algorithm source 输出；CCS 编译当前 Generate 输出的
-  实例 algorithm source；
-- external_reference：读取并验证 source_path，但不生成该实例的 algorithm
-  source；CCS 必须把用户维护的原始 external source 加入工程。
-
-external_copy 和 external_reference 都要求 source_path 指向可读取的用户
-外部 C 源。generated_example 和 external_copy 生成
-instances/<internal_name>/<internal_name>_algorithm.c；external_reference 不生成该实例的
-algorithm source。三种 mode 的配置和 I/O 文件仍使用同一次 Generate 的版本。
+算法源码支持内置源码、外部源码和手动导入。前两种方式输出
+`instances/<internal_name>/<internal_name>_algorithm.c`，外部源码按原始字节复制。
+手动导入时由用户提供实现，生成器仍然输出接口头文件、实例配置和 I/O 文件。
+自定义文件按板卡复制到指定目录。请结合 `sources.json` 核对编译源文件，避免同时编译原件与副本。
 
 ## 2. CCS 工程设置
 
@@ -119,6 +109,8 @@ algorithm source。三种 mode 的配置和 I/O 文件仍使用同一次 Generat
 生成输出的公共 include 根为：
 
 ~~~text
+target_<id>
+target_<id>/custom
 target_<id>/core
 target_<id>/platform
 target_<id>/project
@@ -209,7 +201,7 @@ DSP 平台代码通过 TI device support/bitfield 接口完成 SCI 外设和 GPI
 - 所选 SCI 模块对应的 RX/TX GPIO 复用与电气连接；
 - 若使用 CTRL GPIO，匹配收发器方向控制的电平极性；
 - 与 SCI 端点匹配的物理收发器、地线和电平；
-- 外部算法源码及其依赖（若选择 external_copy 或 external_reference）。
+- 手动导入的算法实现以及所需的外部依赖。
 
 App 能力文件只保证生成配置在目标能力范围内，不会验证目标板上实际跳线、
 收发器或连接器是否正确。本文不把 half-duplex 方向控制描述为已经完成

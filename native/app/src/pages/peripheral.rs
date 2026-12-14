@@ -61,11 +61,45 @@ fn network_fields(
         if column == 0 {
             out.edited |= fields::text(ui, "网关", "gateway", &mut network.gateway, state);
         } else if ndk {
-            fields::readonly(ui, "MAC 地址", "芯片内置");
+            fields::row(ui, "PHY 地址", |ui| {
+                let response = ui.add(
+                    egui::DragValue::new(&mut network.phy_addr)
+                        .range(0..=31)
+                        .clamp_existing_to_range(false),
+                );
+                fields::focus(&response, "phy_addr", state);
+                out.edited |= response.changed();
+            });
         } else {
             out.edited |= fields::text(ui, "MAC 地址", "mac", &mut network.mac, state);
         }
     });
+    if ndk {
+        fields::pair(ui, |ui, column| {
+            if column == 0 {
+                fields::row(ui, "MAC 地址来源", |ui| {
+                    let response = ComboBox::from_id_salt("mac_source")
+                        .selected_text(network.mac_source.label())
+                        .width(ui.available_width())
+                        .show_ui(ui, |ui| {
+                            for source in [MacSource::Efuse, MacSource::Project, MacSource::Board] {
+                                out.edited |= ui
+                                    .selectable_value(
+                                        &mut network.mac_source,
+                                        source,
+                                        source.label(),
+                                    )
+                                    .changed();
+                            }
+                        })
+                        .response;
+                    fields::focus(&response, "mac_source", state);
+                });
+            } else if network.mac_source == MacSource::Project {
+                out.edited |= fields::text(ui, "MAC 地址", "mac", &mut network.mac, state);
+            }
+        });
+    }
 }
 
 fn serial_fields(ui: &mut Ui, serial: &mut Serial, state: &mut PageState, out: &mut PageResponse) {

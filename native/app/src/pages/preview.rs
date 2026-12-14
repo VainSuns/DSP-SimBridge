@@ -23,10 +23,58 @@ pub fn show(
         return;
     };
     let content_only = preview.is_content_only();
+    if !content_only {
+        ui.add_enabled_ui(!stale, |ui| {
+            if !preview.adoption().is_empty() {
+                let paths = preview
+                    .adoption()
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                ui.checkbox(preview.approve_adoption(), "接管已有输出目录")
+                    .on_hover_text(paths);
+            }
+            for folder in preview.retired().to_vec() {
+                let mut clean = !preview.retained(&folder);
+                if ui
+                    .checkbox(&mut clean, format!("清理已删除板卡 {}", folder.display()))
+                    .changed()
+                {
+                    preview.retain(folder, !clean);
+                }
+            }
+            if !preview.unknown().is_empty() {
+                ui.collapsing(
+                    format!("另有 {} 个未管理文件可能参与编译", preview.unknown().len()),
+                    |ui| {
+                        ScrollArea::vertical().max_height(108.).show(ui, |ui| {
+                            for path in preview.unknown() {
+                                ui.label(path.display().to_string());
+                            }
+                        });
+                    },
+                );
+            }
+        });
+    }
+    let retained: Vec<_> = preview
+        .files
+        .iter()
+        .map(|f| preview.retained(&f.candidate.path))
+        .collect();
     let (bounds, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
     let (files, content, divider) = split(ui, bounds, content_only);
     pane(ui, "preview-files", files, |ui| {
-        file_table(ui, project, state, &mut preview.files, stale, content_only);
+        file_table(
+            ui,
+            project,
+            state,
+            &mut preview.files,
+            stale,
+            content_only,
+            &retained,
+        );
     });
     pane(ui, "preview-content", content, |ui| {
         detail(ui, project, state, preview, report);
@@ -135,6 +183,7 @@ fn file_table(
     files: &mut [PreviewFile],
     stale: bool,
     content_only: bool,
+    retained: &[bool],
 ) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("文件 · {}", files.len())).font(theme::section_font()));
@@ -203,22 +252,26 @@ fn file_table(
                             .on_hover_text(owner);
                         }
                         if let Some(cell) = cells.next() {
-                            if file.can_replace && !stale {
+                            if retained[index] {
+                                table::text_cell_left(ui, cell, RichText::new("保留"));
+                            } else if !file.choices.is_empty() && !stale {
                                 let action = table::editor(ui, cell, 2, |ui| {
                                     ComboBox::from_id_salt("file-action")
                                         .selected_text(file.action.label())
                                         .width(ui.available_width())
                                         .show_ui(ui, |ui| {
-                                            ui.selectable_value(
-                                                &mut file.action,
-                                                Action::Keep,
-                                                "保留",
-                                            );
-                                            ui.selectable_value(
-                                                &mut file.action,
-                                                Action::Replace,
-                                                "替换",
-                                            );
+                                            for &choice in &file.choices {
+                                                let label = if choice == Action::Replace {
+                                                    "归档并替换"
+                                                } else {
+                                                    choice.label()
+                                                };
+                                                ui.selectable_value(
+                                                    &mut file.action,
+                                                    choice,
+                                                    label,
+                                                );
+                                            }
                                         })
                                         .response
                                 });
@@ -269,6 +322,9 @@ fn detail(
         .file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy();
+    if !file.note.is_empty() && !preview.retained(&file.candidate.path) {
+        ui.colored_label(theme::WARNING, &file.note);
+    }
     ui.add(egui::Label::new(RichText::new(name).font(theme::section_font())).truncate())
         .on_hover_text(file.candidate.path.display().to_string());
     ui.add(
@@ -322,7 +378,14 @@ fn show_report(ui: &mut Ui, report: &CommitReport) {
                     ui.label(file.path.display().to_string());
                 });
                 if !file.message.is_empty() {
-                    ui.colored_label(theme::ERROR, &file.message);
+                    ui.colored_label(
+                        if file.outcome == Outcome::Failed {
+                            theme::ERROR
+                        } else {
+                            theme::MUTED
+                        },
+                        &file.message,
+                    );
                 }
             }
         });

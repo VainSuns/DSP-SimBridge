@@ -33,11 +33,24 @@ pub(super) fn render(
             None,
             {
                 let mut options = format!("--abi={}\n--define=CPU1\n", target.abi);
-                let mut directories = vec!["core".to_owned(), "platform".into(), "project".into()];
-                if w5300 { directories.push("w5300".into()); }
-                if sci { directories.push("sci".into()); }
+                let mut directories = vec![
+                    ".".to_owned(),
+                    "core".to_owned(),
+                    "platform".into(),
+                    "project".into(),
+                    "custom".into(),
+                ];
+                if w5300 {
+                    directories.push("w5300".into());
+                }
+                if sci {
+                    directories.push("sci".into());
+                }
                 for instance in instances {
-                    let name = &project.algorithm(instance.algorithm_id).ok_or("算法不存在。")?.generated_name;
+                    let name = &project
+                        .algorithm(instance.algorithm_id)
+                        .ok_or("算法不存在。")?
+                        .generated_name;
                     directories.push(format!("instances/{name}"));
                 }
                 for directory in directories {
@@ -47,8 +60,9 @@ pub(super) fn render(
             },
         );
     }
-    let mut source = String::from(
-        "#define PIL_EXPECTED_CORE_API_VERSION 3u\n#include \"pil_internal.h\"\n#include \"pil_platform.h\"\n",
+    let mut source = format!(
+        "#define PIL_EXPECTED_CORE_API_VERSION 3u\n#include \"pil_internal.h\"\n#include \"{}\"\n",
+        super::dsp::platform_header(c6655)
     );
     if w5300 {
         source.push_str("#include \"f28377d_w5300_device.h\"\n");
@@ -83,7 +97,12 @@ pub(super) fn render(
                 .filter_map(|p| p.sci.as_ref())
                 .map(descriptor)
                 .collect::<Vec<_>>();
-            writeln!(source,"const F28377dSciDescriptor pil_project_sci_descriptors[] = {{\n{}\n}};",descriptors.join(",\n")).unwrap();
+            writeln!(
+                source,
+                "const F28377dSciDescriptor pil_project_sci_descriptors[] = {{\n{}\n}};",
+                descriptors.join(",\n")
+            )
+            .unwrap();
             fields.push(format!(
                 "{{ pil_project_sci_descriptors, {}u }}",
                 descriptors.len()

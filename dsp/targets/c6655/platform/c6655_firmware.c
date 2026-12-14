@@ -1,6 +1,6 @@
 #include "c6655_firmware.h"
-#include "c6655_network.h"
-#include "c6655_network_config.h"
+#include "ndk/c6655_network.h"
+#include "project/c6655_network_config.h"
 #include <xdc/runtime/Error.h>
 #include <ti/sysbios/BIOS.h>
 #include <ti/sysbios/knl/Task.h>
@@ -85,17 +85,19 @@ int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network)
     Error_Block error;
     Task_Params params;
     Uint16 i, j;
+    c6655_startup_stage(C6655_STARTUP_FIRMWARE);
     if (runner || !network || !network->channels || !network->poll || !network->retry ||
         !network->count || network->count > C6655_NDK_CHANNEL_LIMIT ||
         !pil || pil->count != network->count || network->time_us != pil->time_us ||
         pil->time_us != pil_time_us || pil->wait != c6655_ndk_wait ||
-        pil->wait_context != network || c6655_pil_init(pil) < 0) return -1;
+        pil->wait_context != network || c6655_pil_init(pil) < 0) return c6655_startup_failure(-1);
     for (i = 0; i < network->count; ++i) {
-        if (!network->channels[i] || !network->channels[i]->port) return -1;
+        if (!network->channels[i] || !network->channels[i]->port) return c6655_startup_failure(-1);
         for (j = 0; j < i; ++j)
-            if (network->channels[i]->port == network->channels[j]->port) return -1;
+            if (network->channels[i]->port == network->channels[j]->port) return c6655_startup_failure(-1);
     }
-    if (c6655_board_init()) return -2;
+    if (Pil_PlatformInit()) return -2;
+    c6655_startup_stage(C6655_STARTUP_BIOS);
     runner = pil;
     network_wait = network;
     network_hooks.context = pil;
@@ -116,8 +118,8 @@ int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network)
     network_task_handle = Task_create(c6655_network_task, &params, &error);
     if (!network_task_handle) goto fail;
     BIOS_start();
-    return -4;
+    return c6655_startup_failure(-4);
 fail:
     dispose();
-    return -3;
+    return c6655_startup_failure(-3);
 }

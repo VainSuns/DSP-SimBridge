@@ -11,6 +11,8 @@ pub enum Selection {
     Algorithm(Id),
     IoDevice(Id),
     Sources,
+    BoardSources,
+    CustomFiles,
     Generation,
     Preview,
 }
@@ -32,7 +34,13 @@ pub struct Issue {
 impl Issue {
     pub fn editor(&self) -> Selection {
         match (self.selection, self.field) {
-            (Selection::Algorithm(_), "source_mode" | "source_path") => Selection::Sources,
+            (Selection::Target(_), "source_mode" | "source_path" | "source_builtin") => {
+                Selection::BoardSources
+            }
+            (Selection::Target(_), "custom_files") => Selection::CustomFiles,
+            (Selection::Algorithm(_), "source_mode" | "source_path" | "source_builtin") => {
+                Selection::Sources
+            }
             _ => self.selection,
         }
     }
@@ -41,12 +49,76 @@ impl Issue {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub counters: IdCounters,
     pub name: String,
     pub dsp_output: String,
     pub sfun_output: String,
     pub targets: Vec<Target>,
     pub algorithms: Vec<Algorithm>,
     pub io_devices: Vec<IoDevice>,
+}
+
+/// Last assigned numbers, including objects no longer in the project.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdCounters {
+    pub target: Id,
+    pub peripheral: Id,
+    pub io_device: Id,
+    pub algorithm: Id,
+}
+
+impl IdCounters {
+    pub fn from_project(project: &Project) -> Self {
+        Self {
+            target: project
+                .targets
+                .iter()
+                .map(|t| t.id)
+                .max()
+                .unwrap_or_default(),
+            peripheral: project
+                .targets
+                .iter()
+                .flat_map(|t| &t.peripherals)
+                .map(|p| p.id)
+                .max()
+                .unwrap_or_default(),
+            io_device: project
+                .io_devices
+                .iter()
+                .map(|d| d.id)
+                .max()
+                .unwrap_or_default(),
+            algorithm: project
+                .algorithms
+                .iter()
+                .map(|a| a.id)
+                .max()
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct C6655Config {
+    pub cpu_mhz: u32,
+    pub ddr3_base: u32,
+    pub ddr3_size_mib: u32,
+}
+
+impl Default for C6655Config {
+    fn default() -> Self {
+        Self {
+            cpu_mhz: 1000,
+            ddr3_base: 0x8000_0000,
+            ddr3_size_mib: 512,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,9 +139,15 @@ impl TargetKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
+    #[serde(default, skip_serializing_if = "SourceConfig::is_default")]
+    pub board_source: SourceConfig,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_files: Vec<CustomFile>,
     pub id: Id,
     pub name: String,
     pub kind: TargetKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c6655: Option<C6655Config>,
     pub package: String,
     pub abi: String,
     pub peripherals: Vec<Peripheral>,
@@ -106,9 +184,46 @@ impl PeripheralSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MacSource {
+    #[default]
+    Efuse,
+    Project,
+    Board,
+}
+
+impl MacSource {
+    fn is_default(&self) -> bool {
+        *self == Self::Efuse
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Efuse => "芯片 eFuse",
+            Self::Project => "工程指定",
+            Self::Board => "板级提供",
+        }
+    }
+}
+
+pub const fn default_phy_address() -> u8 {
+    1
+}
+fn is_default_phy_address(value: &u8) -> bool {
+    *value == default_phy_address()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Network {
+    #[serde(
+        default = "default_phy_address",
+        skip_serializing_if = "is_default_phy_address"
+    )]
+    pub phy_addr: u8,
+    #[serde(default, skip_serializing_if = "MacSource::is_default")]
+    pub mac_source: MacSource,
     pub mac: String,
     pub ip: String,
     pub subnet: String,
@@ -156,22 +271,62 @@ impl Channel {
 pub enum SourceMode {
     GeneratedExample,
     ExternalCopy,
+    Manual,
+    /// Old V5 projects must explicitly choose a new mode.
     ExternalReference,
 }
 
 impl SourceMode {
-    pub const ALL: [Self; 3] = [
-        Self::GeneratedExample,
-        Self::ExternalCopy,
-        Self::ExternalReference,
-    ];
+    pub const ALL: [Self; 3] = [Self::GeneratedExample, Self::ExternalCopy, Self::Manual];
     pub fn label(self) -> &'static str {
         match self {
-            Self::GeneratedExample => "生成示例",
-            Self::ExternalCopy => "复制外部源码",
-            Self::ExternalReference => "引用外部源码",
+            Self::GeneratedExample => "内置源码",
+            Self::ExternalCopy => "外部源码",
+            Self::Manual => "手动导入",
+            Self::ExternalReference => "请重新选择",
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceConfig {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "source_builtin"
+    )]
+    pub builtin: Option<String>,
+    #[serde(rename = "source_mode")]
+    pub mode: SourceMode,
+    #[serde(rename = "source_path")]
+    pub path: String,
+}
+impl Default for SourceConfig {
+    fn default() -> Self {
+        Self {
+            builtin: None,
+            mode: SourceMode::GeneratedExample,
+            path: String::new(),
+        }
+    }
+}
+impl SourceConfig {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+    pub fn select(&mut self, mode: SourceMode) {
+        if matches!(mode, SourceMode::Manual | SourceMode::GeneratedExample) {
+            self.path.clear();
+        }
+        self.mode = mode;
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomFile {
+    pub source_path: String,
+    pub directory: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,13 +390,32 @@ pub struct Algorithm {
     pub io_device_id: Option<Id>,
     pub sample_time: f64,
     pub payload_limit: u32,
-    pub source_mode: SourceMode,
-    pub source_path: String,
+    #[serde(flatten)]
+    pub source: SourceConfig,
     pub inputs: Vec<Variable>,
     pub outputs: Vec<Variable>,
 }
 
 impl Project {
+    pub fn new() -> Self {
+        Self {
+            project_id: uuid::Uuid::new_v4().to_string(),
+            counters: IdCounters::default(),
+            name: "未命名项目".into(),
+            dsp_output: String::new(),
+            sfun_output: String::new(),
+            targets: Vec::new(),
+            algorithms: Vec::new(),
+            io_devices: Vec::new(),
+        }
+    }
+
+    pub fn detach_outputs(&mut self) {
+        self.project_id = uuid::Uuid::new_v4().to_string();
+        self.dsp_output.clear();
+        self.sfun_output.clear();
+    }
+
     pub fn io_device(&self, id: Id) -> Option<&IoDevice> {
         self.io_devices.iter().find(|device| device.id == id)
     }

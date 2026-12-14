@@ -38,7 +38,10 @@ impl PeripheralKind {
     pub fn default_settings(self) -> PeripheralSettings {
         match self {
             Self::W5300 => PeripheralSettings::W5300(super::default_network()),
-            Self::Ndk => PeripheralSettings::Ndk(super::default_network()),
+            Self::Ndk => PeripheralSettings::Ndk(crate::model::Network {
+                mac: String::new(),
+                ..super::default_network()
+            }),
             _ => PeripheralSettings::Sci(super::default_serial(self.label())),
         }
     }

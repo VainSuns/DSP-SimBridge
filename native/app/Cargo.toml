@@ -11,6 +11,8 @@ simbridge-ui = { path = "../crates/shared-ui" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
 tempfile = "=3.27.0"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
 raw-window-handle = "0.6.2"
 
 [target.'cfg(windows)'.dependencies]

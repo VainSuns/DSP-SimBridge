@@ -1,5 +1,7 @@
+mod list;
+
 use super::{PageRequest, PageResponse, PageState, fields};
-use crate::model::*;
+use crate::{model::*, sources::builtins};
 use egui::{ComboBox, Ui};
 use simbridge_ui::{icons, widgets};
 
@@ -14,93 +16,145 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
         }
         return;
     }
-    if !project
-        .algorithms
-        .iter()
-        .any(|algorithm| Some(algorithm.id) == state.source_algorithm)
-    {
-        state.source_algorithm = project.algorithms.first().map(|algorithm| algorithm.id);
-    }
     fields::form(ui, |ui| {
-        fields::section(ui, "源码来源");
-        fields::pair(ui, |ui, column| {
-            if column == 0 {
-                fields::row(ui, "算法", |ui| {
-                    let name = project
-                        .algorithms
-                        .iter()
-                        .find(|algorithm| Some(algorithm.id) == state.source_algorithm)
-                        .map(|algorithm| algorithm.name.as_str())
-                        .unwrap_or("未选择");
-                    ComboBox::from_id_salt("source-algorithm")
-                        .selected_text(name)
-                        .width(ui.available_width())
-                        .truncate()
-                        .show_ui(ui, |ui| {
-                            for algorithm in &project.algorithms {
-                                ui.selectable_value(
-                                    &mut state.source_algorithm,
-                                    Some(algorithm.id),
-                                    &algorithm.name,
-                                );
-                            }
-                        });
-                });
-            } else if let Some(algorithm) = project
-                .algorithms
-                .iter_mut()
-                .find(|algorithm| Some(algorithm.id) == state.source_algorithm)
-            {
-                ui.push_id(algorithm.id, |ui| mode(ui, algorithm, state, out));
-            }
-        });
-        let Some(algorithm) = project
+        let rows = project
+            .algorithms
+            .iter()
+            .map(|a| list::Row {
+                id: a.id,
+                name: &a.name,
+                source: &a.source,
+            })
+            .collect::<Vec<_>>();
+        list::show(
+            ui,
+            "算法",
+            &rows,
+            &builtins::ALGORITHM,
+            &mut state.source_algorithm,
+            state.focus_field.is_some(),
+        );
+        if let Some(a) = project
             .algorithms
             .iter_mut()
-            .find(|algorithm| Some(algorithm.id) == state.source_algorithm)
-        else {
-            return;
-        };
-        ui.push_id(algorithm.id, |ui| {
-            if algorithm.source_mode != SourceMode::GeneratedExample {
-                let (edited, browse) = fields::path(
-                    ui,
-                    "源码文件",
-                    "source_path",
-                    &mut algorithm.source_path,
-                    state,
-                );
-                out.edited |= edited;
-                if browse {
-                    out.requests.push(PageRequest::BrowseSource(algorithm.id));
-                }
-            }
-        });
+            .find(|a| Some(a.id) == state.source_algorithm)
+        {
+            fields::section(ui, &a.name);
+            editor(
+                ui,
+                &mut a.source,
+                &builtins::ALGORITHM,
+                PageRequest::BrowseSource(a.id),
+                state,
+                out,
+            );
+        }
     });
 }
 
-fn mode(ui: &mut Ui, algorithm: &mut Algorithm, state: &mut PageState, out: &mut PageResponse) {
-    fields::row(ui, "源码方式", |ui| {
-        let mut selected = algorithm.source_mode;
-        let response = ComboBox::from_id_salt("source-mode")
-            .selected_text(algorithm.source_mode.label())
-            .width(ui.available_width())
-            .show_ui(ui, |ui| {
-                for mode in SourceMode::ALL {
-                    out.edited |= ui
-                        .selectable_value(&mut selected, mode, mode.label())
-                        .changed();
-                }
+pub fn board(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut PageResponse) {
+    fields::form(ui, |ui| {
+        let rows = project
+            .targets
+            .iter()
+            .filter(|t| t.kind == TargetKind::C6655)
+            .map(|t| list::Row {
+                id: t.id,
+                name: &t.name,
+                source: &t.board_source,
             })
-            .response;
-        let focus_key = if algorithm.source_mode == SourceMode::GeneratedExample
-            && state.focus_field == Some("source_path")
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            ui.weak("尚无 C6655 板卡");
+            return;
+        }
+        list::show(
+            ui,
+            "板卡",
+            &rows,
+            &builtins::C6655_BOARD,
+            &mut state.source_target,
+            state.focus_field.is_some(),
+        );
+        if let Some(t) = project
+            .targets
+            .iter_mut()
+            .find(|t| Some(t.id) == state.source_target)
         {
-            "source_path"
-        } else {
-            "source_mode"
-        };
-        fields::focus(&response, focus_key, state);
-        crate::project_edit::set_source_mode(algorithm, selected);
+            fields::section(ui, &t.name);
+            editor(
+                ui,
+                &mut t.board_source,
+                &builtins::C6655_BOARD,
+                PageRequest::BrowseBoard(t.id),
+                state,
+                out,
+            );
+        }
+    });
+}
+
+fn editor(
+    ui: &mut Ui,
+    source: &mut SourceConfig,
+    catalog: &builtins::Catalog,
+    request: PageRequest,
+    state: &mut PageState,
+    out: &mut PageResponse,
+) {
+    ui.push_id(format!("{request:?}"), |ui| {
+        fields::row(ui, "源码方式", |ui| {
+            let mut mode = source.mode;
+            let response = ComboBox::from_id_salt("source-mode")
+                .selected_text(mode.label())
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    for option in SourceMode::ALL {
+                        ui.selectable_value(&mut mode, option, option.label());
+                    }
+                })
+                .response;
+            if mode != source.mode {
+                source.select(mode);
+                out.edited = true;
+            }
+            let key = if source.mode != SourceMode::ExternalCopy
+                && state.focus_field == Some("source_path")
+            {
+                "source_path"
+            } else {
+                "source_mode"
+            };
+            fields::focus(&response, key, state);
+        });
+        if source.mode == SourceMode::GeneratedExample {
+            fields::row(ui, "内置实现", |ui| {
+                let current = catalog.find(source.builtin.as_deref());
+                let response = ComboBox::from_id_salt("source_builtin")
+                    .selected_text(current.map_or("请重新选择", |item| item.label))
+                    .width(ui.available_width())
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for option in catalog.options() {
+                            let selected = current.is_some_and(|item| item.id == option.id);
+                            if ui.selectable_label(selected, option.label).clicked() && !selected {
+                                source.builtin = Some(option.id.into());
+                                out.edited = true;
+                            }
+                        }
+                    })
+                    .response;
+                fields::focus(&response, "source_builtin", state);
+            });
+        } else if source.mode == SourceMode::ExternalCopy {
+            let (edited, browse) =
+                fields::path(ui, "源码文件", "source_path", &mut source.path, state);
+            out.edited |= edited;
+            if browse {
+                out.requests.push(request);
+            }
+        } else if source.mode == SourceMode::ExternalReference {
+            fields::readonly(ui, "原引用文件", &source.path);
+        }
     });
 }

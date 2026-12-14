@@ -1,7 +1,7 @@
 use crate::{model::*, project_paths::normalize_path};
 use std::{fs, path::Path};
 
-pub(super) fn validate_outputs(project: &Project, issues: &mut Vec<Issue>) {
+pub(crate) fn validate_outputs(project: &Project, issues: &mut Vec<Issue>) {
     for (key, path) in [
         ("dsp_output", &project.dsp_output),
         ("sfun_output", &project.sfun_output),
@@ -75,60 +75,24 @@ pub(super) fn validate_outputs(project: &Project, issues: &mut Vec<Issue>) {
     }
 }
 
-pub(super) fn validate_source(algorithm: &Algorithm, issues: &mut Vec<Issue>) {
-    let selection = Selection::Algorithm(algorithm.id);
-    if algorithm.source_mode == SourceMode::GeneratedExample {
-        if !algorithm.source_path.is_empty() {
-            super::error(
-                issues,
-                selection,
-                "source_path",
-                "生成示例模式不能指定外部源码。",
-            );
+pub(super) fn validate_source(
+    source: &SourceConfig,
+    catalog: &crate::sources::builtins::Catalog,
+    selection: Selection,
+    issues: &mut Vec<Issue>,
+) {
+    if source.mode == SourceMode::GeneratedExample {
+        if let Err(message) = catalog.template(source.builtin.as_deref()) {
+            super::error(issues, selection, "source_builtin", &message);
         }
-        return;
     }
-    if let Err(message) = validate_external_source_path(&algorithm.source_path) {
-        super::error(issues, selection, "source_path", &message);
-    }
-}
-
-/// The shared external-source admission rules used by validation and generation.
-pub fn validate_external_source_path(value: &str) -> Result<std::path::PathBuf, String> {
-    let path = Path::new(value);
-    if value.is_empty() {
-        return Err("请选择外部 C 源文件。".into());
-    }
-    if normalize_path(value).as_deref() != Ok(value) {
-        return Err("源码路径须为规范化的绝对路径。".into());
-    }
-    if !valid_c_extension(path) {
-        return Err("外部源码须为 .c 文件。".into());
-    }
-    if !fs::symlink_metadata(path)
-        .is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink())
-    {
-        return Err("外部源码须为可读取的普通文件，不能为符号链接。".into());
-    }
-    fs::File::open(path).map_err(|_| "无法读取外部源码。".to_owned())?;
-    Ok(path.to_owned())
-}
-
-fn valid_c_extension(path: &Path) -> bool {
-    let Some(extension) = path.extension() else {
-        return false;
+    let error = match source.mode {
+        SourceMode::ExternalCopy => crate::sources::input_path(&source.path, false).err(),
+        SourceMode::ExternalReference => Some("引用外部源码已停用，请重新选择源码来源。".into()),
+        _ if !source.path.is_empty() => Some("当前来源无需指定外部源码。".into()),
+        _ => None,
     };
-    if extension == "c" {
-        return true;
-    }
-    if !extension.eq_ignore_ascii_case("c") {
-        return false;
-    }
-    match (
-        fs::canonicalize(path),
-        fs::canonicalize(path.with_extension("c")),
-    ) {
-        (Ok(original), Ok(lowercase)) => original == lowercase,
-        _ => false,
+    if let Some(message) = error {
+        super::error(issues, selection, "source_path", &message);
     }
 }

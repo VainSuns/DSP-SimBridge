@@ -1,11 +1,8 @@
 //! Project editing rules; no UI, file access or device communication.
 use crate::{interface, model::*};
 
-fn next_id(values: impl Iterator<Item = Id>) -> Result<Id, String> {
-    values
-        .max()
-        .unwrap_or(0)
-        .checked_add(1)
+fn next_id(last: Id) -> Result<Id, String> {
+    last.checked_add(1)
         .ok_or_else(|| "对象数量超出范围。".into())
 }
 fn display_name(name: &str) -> Result<(), String> {
@@ -32,11 +29,15 @@ pub fn add_target(
     kind: TargetKind,
 ) -> Result<Selection, String> {
     display_name(&name)?;
-    let id = next_id(project.targets.iter().map(|t| t.id))?;
+    let id = next_id(project.counters.target)?;
+    project.counters.target = id;
     project.targets.push(Target {
+        board_source: Default::default(),
+        custom_files: Vec::new(),
         id,
         name,
         kind,
+        c6655: (kind == TargetKind::C6655).then(C6655Config::default),
         package: if kind == TargetKind::F28377D {
             "PTP".into()
         } else {
@@ -59,7 +60,7 @@ pub fn add_peripheral(
         .iter_mut()
         .find(|t| t.id == target)
         .ok_or("板卡不存在。")?;
-    let id = next_id(target.peripherals.iter().map(|p| p.id))?;
+    let id = next_id(project.counters.peripheral)?;
     if !kind.supports(target.kind) {
         return Err("外设类型不适用于所选板卡。".into());
     }
@@ -67,6 +68,7 @@ pub fn add_peripheral(
         return Err("该板卡已配置此外设。".into());
     }
     let settings = kind.default_settings();
+    project.counters.peripheral = id;
     target.peripherals.push(Peripheral { id, name, settings });
     Ok(Selection::Peripheral {
         target: target.id,
@@ -75,7 +77,8 @@ pub fn add_peripheral(
 }
 pub fn add_device(project: &mut Project, name: String) -> Result<Selection, String> {
     display_name(&name)?;
-    let id = next_id(project.io_devices.iter().map(|d| d.id))?;
+    let id = next_id(project.counters.io_device)?;
+    project.counters.io_device = id;
     project.io_devices.push(IoDevice {
         id,
         name,
@@ -92,7 +95,8 @@ pub fn add_algorithm(
 ) -> Result<Selection, String> {
     display_name(&name)?;
     algorithm_name(project, &generated_name)?;
-    let id = next_id(project.algorithms.iter().map(|a| a.id))?;
+    let id = next_id(project.counters.algorithm)?;
+    project.counters.algorithm = id;
     project.algorithms.push(Algorithm {
         id,
         name,
@@ -101,8 +105,7 @@ pub fn add_algorithm(
         io_device_id: None,
         sample_time: 1e-4,
         payload_limit: 1024,
-        source_mode: SourceMode::GeneratedExample,
-        source_path: String::new(),
+        source: Default::default(),
         inputs: vec![Variable {
             name: "input_value".into(),
             data_type: VariableType::Single,
@@ -241,16 +244,16 @@ pub fn copy_algorithm(
             .collect::<Vec<_>>()
             .join("\n")
     })?;
-    let id = next_id(project.algorithms.iter().map(|a| a.id))?;
+    let id = next_id(project.counters.algorithm)?;
     let mut device = project.device_for(&algorithm).cloned();
     if let Some(device) = &mut device {
-        device.id = next_id(project.io_devices.iter().map(|d| d.id))?;
+        device.id = next_id(project.counters.io_device)?;
         device.name = format!("{} 副本", device.name);
         let previous = device.channel;
         device.channel = crate::devices::copy_channel(project, device, resources)?;
         match previous {
             Channel::W5300Tcp { .. } | Channel::W5300Udp { .. } | Channel::NdkUdp { .. } => {
-                algorithm.source_path.clear()
+                algorithm.source.path.clear()
             }
             Channel::Serial => device.peripheral_id = None,
             Channel::Unassigned => {}
@@ -260,7 +263,9 @@ pub fn copy_algorithm(
     algorithm.id = id;
     algorithm.name = name;
     algorithm.generated_name = generated_name;
+    project.counters.algorithm = id;
     if let Some(device) = device {
+        project.counters.io_device = device.id;
         project.io_devices.push(device);
     }
     project.algorithms.push(algorithm);
@@ -320,12 +325,6 @@ pub fn move_variable(variables: &mut [Variable], from: usize, to: usize) -> bool
     true
 }
 
-pub fn set_source_mode(algorithm: &mut Algorithm, mode: SourceMode) {
-    if algorithm.source_mode != mode && mode == SourceMode::GeneratedExample {
-        algorithm.source_path.clear();
-    }
-    algorithm.source_mode = mode;
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,12 +353,12 @@ mod tests {
         p.algorithms[0].generated_name = "INSTANCE_1".into();
         assert_eq!(suggest_algorithm_name(&p), "instance_2");
         let a = &mut p.algorithms[0];
-        a.source_mode = SourceMode::ExternalCopy;
-        a.source_path = "external.c".into();
-        set_source_mode(a, SourceMode::ExternalReference);
-        assert_eq!(a.source_path, "external.c");
-        set_source_mode(a, SourceMode::GeneratedExample);
-        assert!(a.source_path.is_empty());
+        a.source.mode = SourceMode::ExternalReference;
+        a.source.path = "external.c".into();
+        a.source.select(SourceMode::ExternalCopy);
+        assert_eq!(a.source.path, "external.c");
+        a.source.select(SourceMode::Manual);
+        assert!(a.source.path.is_empty());
     }
 
     #[test]

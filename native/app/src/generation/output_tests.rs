@@ -1,0 +1,183 @@
+//! End-to-end output behaviour. No target execution or UI is involved.
+use super::*;
+use crate::output::Action;
+use std::fs;
+
+fn generated() -> (tempfile::TempDir, Project) {
+    let (dir, project) = super::tests::fixture();
+    let result = commit(&preview(&project).unwrap(), &project).unwrap();
+    assert!(
+        result.success,
+        "{:?}",
+        result
+            .files
+            .iter()
+            .find(|r| r.outcome == output::Outcome::Failed)
+    );
+    (dir, project)
+}
+
+fn archived(root: &Path, relative: &str, bytes: &[u8]) -> bool {
+    fs::read_dir(root.join(".pil-archive"))
+        .unwrap()
+        .flatten()
+        .any(|batch| fs::read(batch.path().join(relative)).as_deref().ok() == Some(bytes))
+}
+
+#[test]
+fn rebind_preserves_implementation_and_rebuilds_only_the_adapter() {
+    let (_dir, mut p) = generated();
+    let root = PathBuf::from(&p.dsp_output);
+    let from = "target_1/instances/current_loop/current_loop_algorithm.c";
+    let to = "target_2/instances/current_loop/current_loop_algorithm.c";
+    let custom = b"/* tuned control loop */";
+    fs::write(root.join(from), custom).unwrap();
+    p.io_devices[0].target_id = Some(2);
+    p.io_devices[0].peripheral_id = Some(21);
+    p.io_devices[0].channel = Channel::NdkUdp { port: 6000 };
+    let mut changes = preview(&p).unwrap();
+    assert!(commit(&changes, &p).is_err());
+    assert!(!root.join(to).exists());
+    for file in &mut changes.files {
+        if file.choices.contains(&Action::Migrate) {
+            file.action = Action::Migrate;
+        }
+        if file.choices.contains(&Action::Archive) {
+            file.action = Action::Archive;
+        }
+    }
+    assert!(commit(&changes, &p).unwrap().success);
+    assert_eq!(fs::read(root.join(to)).unwrap(), custom);
+    assert!(!root.join(from).exists());
+    assert!(archived(&root, from, custom));
+    assert!(
+        fs::read_to_string(root.join("target_2/instances/current_loop/current_loop_config.c"))
+            .unwrap()
+            .contains("c6655_ndk_udp.h")
+    );
+    assert!(commit(&preview(&p).unwrap(), &p).unwrap().success);
+    assert_eq!(fs::read(root.join(to)).unwrap(), custom);
+}
+
+#[test]
+fn cleanup_of_last_algorithm_keeps_board_and_unknown_files_and_rechecks_changes() {
+    let (_dir, mut p) = generated();
+    let root = PathBuf::from(&p.dsp_output);
+    let board = root.join("target_2/board/c6655_board.c");
+    let foreign = root.join("target_2/instances/controller/filter.c");
+    let user = "target_2/instances/controller/controller_algorithm.c";
+    fs::write(&board, b"board").unwrap();
+    fs::write(&foreign, b"private").unwrap();
+    fs::write(root.join(user), b"implementation").unwrap();
+    p.algorithms.clear();
+    let approve = |mut changes: Preview| {
+        for f in &mut changes.files {
+            if f.choices.contains(&Action::Archive) {
+                f.action = Action::Archive;
+            }
+        }
+        changes
+    };
+    let changes = approve(cleanup_preview(&p).unwrap());
+    fs::write(root.join(user), b"last edit").unwrap();
+    assert!(commit(&changes, &p).is_err());
+    assert!(root.join("target_2/project/pil_main.c").exists());
+    let changes = approve(cleanup_preview(&p).unwrap());
+    assert!(changes.unknown().contains(&foreign));
+    assert!(commit(&changes, &p).unwrap().success);
+    assert_eq!(fs::read(board).unwrap(), b"board");
+    assert_eq!(fs::read(foreign).unwrap(), b"private");
+    assert!(archived(&root, user, b"last edit"));
+    assert!(!root.join("target_2/project/pil_main.c").exists());
+    assert!(
+        !Path::new(&p.sfun_output)
+            .join("controller/controller_sfun.c")
+            .exists()
+    );
+}
+
+#[test]
+fn kept_generated_edits_do_not_become_the_new_baseline() {
+    let (_dir, p) = generated();
+    let root = PathBuf::from(&p.dsp_output);
+    let relative = "target_2/project/c6655.cfg";
+    fs::write(root.join(relative), b"hand edited").unwrap();
+    for choice in [Action::Keep, Action::Replace] {
+        let mut changes = preview(&p).unwrap();
+        assert!(commit(&changes, &p).is_err());
+        changes
+            .files
+            .iter_mut()
+            .find(|f| f.candidate.path == root.join(relative))
+            .unwrap()
+            .action = choice;
+        assert!(commit(&changes, &p).unwrap().success);
+    }
+    assert!(archived(&root, relative, b"hand edited"));
+    assert_ne!(fs::read(root.join(relative)).unwrap(), b"hand edited");
+}
+
+#[test]
+fn foreign_or_broken_ownership_never_authorizes_cleanup() {
+    let (_dir, mut p) = generated();
+    let root = PathBuf::from(&p.dsp_output);
+    p.algorithms.clear();
+    let mut other = p.clone();
+    other.project_id = uuid::Uuid::new_v4().to_string();
+    assert!(cleanup_preview(&other).is_err());
+    let list = root.join("target_2/.pil-manifest.json");
+    fs::write(&list, b"{}").unwrap();
+    assert!(cleanup_preview(&p).is_err());
+    assert!(root.join("target_2/project/pil_main.c").exists());
+}
+
+#[test]
+fn keeping_a_retired_target_never_replays_its_algorithm_over_new_edits() {
+    let (_dir, mut p) = generated();
+    let dsp = PathBuf::from(&p.dsp_output);
+    let old = dsp.join("target_3/instances/observer/observer_algorithm.c");
+    let new = dsp.join("target_2/instances/observer/observer_algorithm.c");
+    fs::write(&old, b"previous board").unwrap();
+    p.targets.retain(|t| t.id != 3);
+    let device = p.io_devices.iter_mut().find(|d| d.id == 106).unwrap();
+    device.target_id = Some(2);
+    device.peripheral_id = Some(21);
+    device.channel = Channel::NdkUdp { port: 6001 };
+    let mut first = preview(&p).unwrap();
+    for file in &mut first.files {
+        if file.choices.contains(&Action::Migrate) {
+            file.action = Action::Migrate;
+        }
+    }
+    assert!(commit(&first, &p).unwrap().success);
+    assert_eq!(fs::read(&new).unwrap(), b"previous board");
+    fs::write(&new, b"new board").unwrap();
+    assert!(commit(&preview(&p).unwrap(), &p).unwrap().success);
+    assert_eq!(fs::read(&new).unwrap(), b"new board");
+    assert_eq!(fs::read(&old).unwrap(), b"previous board");
+}
+
+#[test]
+fn existing_board_code_requires_adoption_and_is_archived_before_replacement() {
+    let (_dir, p) = super::tests::fixture();
+    let root = PathBuf::from(&p.dsp_output);
+    let relative = "target_2/board/c6655_board.c";
+    let board = root.join(relative);
+    fs::create_dir_all(board.parent().unwrap()).unwrap();
+    fs::write(&board, b"user BSP").unwrap();
+    let mut first = preview(&p).unwrap();
+    assert!(commit(&first, &p).is_err());
+    *first.approve_adoption() = true;
+    assert!(commit(&first, &p).unwrap().success);
+    assert_eq!(fs::read(&board).unwrap(), b"user BSP");
+    let mut changes = preview(&p).unwrap();
+    changes
+        .files
+        .iter_mut()
+        .find(|f| f.candidate.path == board)
+        .unwrap()
+        .action = Action::Replace;
+    assert!(commit(&changes, &p).unwrap().success);
+    assert!(archived(&root, relative, b"user BSP"));
+    assert_ne!(fs::read(board).unwrap(), b"user BSP");
+}

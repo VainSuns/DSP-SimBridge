@@ -1,7 +1,7 @@
 #ifndef C6655_FIRMWARE_H
 #define C6655_FIRMWARE_H
-#include "c6655_pil.h"
-#include "c6655_ndk_wait.h"
+#include "runtime/c6655_pil.h"
+#include "ndk/c6655_ndk_wait.h"
 #include "c6655_platform.h"
 /* Dedicated Core 0 firmware; all arrays are generated at their actual size. */
 int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network);

@@ -10,7 +10,12 @@ mod host_semantics_tests;
 mod host_sfun;
 mod host_wire;
 #[cfg(test)]
+mod output_tests;
+#[cfg(test)]
 mod pc_semantics_tests;
+mod source;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod tests;
 
@@ -94,7 +99,9 @@ fn content_build(project: &Project) -> Result<Build, String> {
             .collect::<Vec<_>>()
             .join("\n")
     })?;
-    render_content(project, &resolved)
+    let build = render_content(project, &resolved)?;
+    output::validate_layout(&build)?;
+    Ok(build)
 }
 
 fn render_content(project: &Project, resolved: &devices::ResolvedProject) -> Result<Build, String> {
@@ -107,11 +114,17 @@ fn render_content(project: &Project, resolved: &devices::ResolvedProject) -> Res
 pub fn validate(project: &Project) -> Vec<Issue> {
     let mut resolution = devices::resolve_content(project);
     if let Some(resolved) = &resolution.resolved {
-        if let Err(message) = render_content(project, resolved) {
+        let failure = match render_content(project, resolved) {
+            Ok(build) => output::validate_layout(&build)
+                .err()
+                .map(|message| (Selection::CustomFiles, "custom_files", message)),
+            Err(message) => Some((Selection::Sources, "source_path", message)),
+        };
+        if let Some((selection, field, message)) = failure {
             resolution.issues.push(Issue {
                 severity: Severity::Error,
-                selection: Selection::Sources,
-                field: "source_path",
+                selection,
+                field,
                 message,
             });
         }
@@ -129,10 +142,32 @@ pub fn prepare_write(preview: &Preview, project: &Project) -> Result<Preview, St
 }
 
 pub fn preview(project: &Project) -> Result<Preview, String> {
-    output::preview(project, build(project)?)
+    output::prepare(project, build(project)?, false)
+}
+fn cleanup_build(project: &Project) -> Result<Build, String> {
+    if !project.algorithms.is_empty() {
+        return build(project);
+    }
+    let mut issues = Vec::new();
+    devices::validate_outputs(project, &mut issues);
+    if let Some(issue) = issues.into_iter().find(|i| i.severity == Severity::Error) {
+        return Err(issue.message);
+    }
+    Ok(Build {
+        candidates: Vec::new(),
+        dependencies: Vec::new(),
+    })
+}
+pub fn cleanup_preview(project: &Project) -> Result<Preview, String> {
+    output::prepare(project, cleanup_build(project)?, true)
 }
 pub fn commit(preview: &Preview, project: &Project) -> Result<CommitReport, String> {
-    output::commit(preview, project, &build(project)?)
+    let build = if preview.cleanup() {
+        cleanup_build(project)?
+    } else {
+        build(project)?
+    };
+    output::commit(preview, project, &build)
 }
 fn descendant(root: &Path, path: &Path) -> bool {
     let root = root
@@ -187,6 +222,7 @@ pub(super) fn add(
     text: String,
 ) {
     result.candidates.push(Candidate {
+        origin: None,
         path: root.join(relative),
         category,
         owner: owner.into(),
@@ -213,19 +249,4 @@ pub(super) fn c_type(kind: VariableType, dsp: bool, c6655: bool) -> &'static str
         VariableType::Double if dsp && !c6655 => "long double",
         VariableType::Double => "double",
     }
-}
-pub(super) fn external(algorithm: &Algorithm, result: &mut Build) -> Result<Vec<u8>, String> {
-    let path = devices::validate_external_source_path(&algorithm.source_path)?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("无法读取外部源码：{e}"))?;
-    if let Some(previous) = result.dependencies.iter().find(|d| d.path == path) {
-        if previous.bytes != bytes {
-            return Err("外部源码在预览期间发生变化。".into());
-        }
-    } else {
-        result.dependencies.push(Dependency {
-            path,
-            bytes: bytes.clone(),
-        });
-    }
-    Ok(bytes)
 }

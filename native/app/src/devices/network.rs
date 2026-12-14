@@ -1,7 +1,9 @@
-use crate::model::Network;
+use crate::model::{MacSource, Network, default_phy_address};
 
 pub fn default_network() -> Network {
     Network {
+        mac_source: MacSource::default(),
+        phy_addr: default_phy_address(),
         mac: "00:08:DC:01:02:03".into(),
         ip: "192.168.1.100".into(),
         subnet: "255.255.255.0".into(),

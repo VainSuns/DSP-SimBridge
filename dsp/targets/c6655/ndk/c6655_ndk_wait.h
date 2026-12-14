@@ -1,7 +1,7 @@
 #ifndef C6655_NDK_WAIT_H
 #define C6655_NDK_WAIT_H
 #include "c6655_ndk_udp.h"
-#include "c6655_io_wait.h"
+#include "runtime/c6655_io_wait.h"
 typedef struct {
     Uint32 start_us;
     Uint16 active;

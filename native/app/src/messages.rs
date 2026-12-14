@@ -191,6 +191,8 @@ fn issue_title(project: &Project, issue: &Issue) -> String {
             )
         }
         Selection::Sources => ("算法源码", None),
+        Selection::BoardSources => ("板级源码", None),
+        Selection::CustomFiles => ("自定义文件", None),
         Selection::Generation => ("生成设置", None),
         Selection::Preview => ("生成预览", None),
     };

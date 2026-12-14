@@ -1,4 +1,5 @@
 mod algorithm;
+mod custom_files;
 mod fields;
 mod generation;
 mod io;
@@ -15,6 +16,7 @@ use egui::Ui;
 #[derive(Default)]
 pub struct PageState {
     pub source_algorithm: Option<Id>,
+    pub source_target: Option<Id>,
     pub focus_field: Option<&'static str>,
     pub input_selected: Option<usize>,
     pub output_selected: Option<usize>,
@@ -28,6 +30,8 @@ pub enum PageRequest {
     BrowseDsp,
     BrowseSfun,
     BrowseSource(Id),
+    BrowseBoard(Id),
+    AddCustom(Id),
     AddTarget,
     AddPeripheral(Id),
     AddAlgorithm,
@@ -68,6 +72,8 @@ pub fn show(
         Selection::Algorithm(id) => algorithm::show(ui, project, id, state, &mut response),
         Selection::IoDevice(id) => io_device::show(ui, project, id, state, &mut response),
         Selection::Sources => sources::show(ui, project, state, &mut response),
+        Selection::BoardSources => sources::board(ui, project, state, &mut response),
+        Selection::CustomFiles => custom_files::show(ui, project, state, &mut response),
         Selection::Generation => generation::show(ui, project, state, &mut response),
         Selection::Preview => {}
     });

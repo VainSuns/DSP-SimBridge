@@ -113,7 +113,10 @@ pub(super) fn render(
         &[
             (
                 "INCLUDES",
-                format!("#include \"pil_platform.h\"\n{include}"),
+                format!(
+                    "#include \"{}\"\n{include}",
+                    super::dsp::platform_header(c6655)
+                ),
             ),
             ("ASSERTIONS", assertions),
             ("HELPERS", helpers),

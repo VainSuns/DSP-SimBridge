@@ -61,7 +61,7 @@ pub(super) fn render(
         Channel::NdkUdp { port } => {
             defines = format!("#define {m}_UDP_PORT {port}u\n");
             (
-                "#include \"c6655_ndk_udp.h\"\n".into(),
+                "#include \"ndk/c6655_ndk_udp.h\"\n".into(),
                 "extern C6655NdkUdpChannel pil_@NAME@_iodevice_channel;".into(),
                 format!(
                     "C6655NdkUdpChannel pil_@NAME@_iodevice_channel = C6655_NDK_UDP_CHANNEL_INITIALIZER({m}_UDP_PORT);"
@@ -96,6 +96,7 @@ pub(super) fn render(
         include_str!("templates/dsp_config.c.in"),
         &[
             ("INCLUDES", include.clone()),
+            ("PLATFORM_HEADER", super::dsp::platform_header(c6655).into()),
             ("DECLARATIONS", decl),
             ("OPS", format!("&{ops}")),
             ("CHANNEL", "&pil_@NAME@_iodevice_channel".into()),
@@ -156,30 +157,30 @@ pub(super) fn render(
             n.render(&text),
         );
     }
-    match a.source_mode {
-        SourceMode::GeneratedExample => add(
+    if c6655 && a.source.mode == SourceMode::Manual {
+        // A user implementation can live outside its instance directory.
+        add(
             result,
             root,
-            &format!("instances/{0}/{0}_algorithm.c", n.name),
-            Category::User,
+            &format!("instances/{}_algorithm.h", n.name),
+            Category::Generated,
             &n.name,
             Some(a.id),
-            n.render(include_str!("templates/dsp_algorithm.c.in")),
-        ),
-        SourceMode::ExternalCopy => {
-            let bytes = external(a, result)?;
-            result.candidates.push(Candidate {
-                path: root.join(format!("instances/{0}/{0}_algorithm.c", n.name)),
-                category: Category::User,
-                owner: n.name.clone(),
-                algorithm_id: Some(a.id),
-                bytes,
-            });
-        }
-        SourceMode::ExternalReference => {
-            external(a, result)?;
-        }
+            format!("#include \"{0}/{0}_algorithm.h\"\n", n.name),
+        );
     }
+    super::source::entry(
+        result,
+        &a.source,
+        root.join(format!("instances/{0}/{0}_algorithm.c", n.name)),
+        &n.name,
+        Some(a.id),
+        || {
+            crate::sources::builtins::ALGORITHM
+                .template(a.source.builtin.as_deref())
+                .map(|text| n.render(text))
+        },
+    )?;
     Ok(())
 }
 fn structure(fields: &[Variable], suffix: &str, c6655: bool) -> String {

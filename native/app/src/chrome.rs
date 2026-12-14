@@ -18,6 +18,7 @@ pub enum Command {
     Validate,
     Preview,
     Generate,
+    Cleanup,
     Project,
     Messages,
     About,
@@ -30,6 +31,7 @@ pub struct State {
     pub has_preview: bool,
     pub generate_ready: bool,
     pub write_prepared: bool,
+    pub cleanup: bool,
 }
 
 pub fn menu(ui: &mut Ui) -> Option<Command> {
@@ -76,6 +78,7 @@ pub fn menu(ui: &mut Ui) -> Option<Command> {
                         (icons::SETTINGS, "项目设置", Command::Project),
                         (icons::CHECK, "检查配置", Command::Validate),
                         (icons::FILE_SEARCH, "生成预览", Command::Preview),
+                        (icons::DELETE, "清理过期文件…", Command::Cleanup),
                         (icons::MESSAGES, "查看消息", Command::Messages),
                     ] {
                         if menu_item(ui, icon, label) {
@@ -163,7 +166,9 @@ pub fn editor_heading(
                                         state.generate_ready,
                                         widgets::primary_button((
                                             icons::toolbar_glyph(icons::FILE_OUTPUT),
-                                            if state.write_prepared {
+                                            if state.cleanup {
+                                                "确认清理"
+                                            } else if state.write_prepared {
                                                 "写入文件"
                                             } else {
                                                 "生成文件…"

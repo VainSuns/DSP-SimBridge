@@ -36,9 +36,9 @@ impl SimBridgeApp {
                 return;
             }
             Transition::New => self.session = crate::session::Session::new(),
-            Transition::Loaded(project, path, hash_changed) => {
+            Transition::Loaded(project, path, needs_save) => {
                 self.session.replace(project, path);
-                if hash_changed {
+                if needs_save {
                     self.session.mark_edited();
                 }
             }
@@ -47,6 +47,22 @@ impl SimBridgeApp {
         self.page_states.clear();
         self.messages = Messages::default();
         self.dialog = None;
+        if let Some(a) = self
+            .session
+            .project
+            .algorithms
+            .iter()
+            .find(|a| a.source.mode == crate::model::SourceMode::ExternalReference)
+        {
+            self.selected = Selection::Sources;
+            let page = self.page_states.entry(Selection::Sources).or_default();
+            page.source_algorithm = Some(a.id);
+            page.focus_field = Some("source_mode");
+            self.dialog = Some(Dialog::information(
+                "请重新选择算法源码",
+                "引用外部源码已停用，请为原引用的算法选择源码方式。",
+            ));
+        }
         self.edit_intent = None;
         self.issues.clear();
         self.preview = None;
@@ -62,20 +78,22 @@ impl SimBridgeApp {
                 return Ok(WorkResult::Cancelled);
             };
             let loaded = project_file::load_status(&path)?;
-            Ok(WorkResult::Loaded(
-                loaded.project,
-                path,
-                loaded.hash_changed,
-            ))
+            Ok(WorkResult::Loaded(loaded.project, path, loaded.needs_save))
         });
     }
 
     pub(super) fn browse_path(&mut self, request: PageRequest, ctx: &egui::Context) {
-        let suggested = if let PageRequest::BrowseSource(id) = request {
+        let suggested = if let PageRequest::BrowseBoard(id) = request {
+            self.session
+                .project
+                .target(id)
+                .map(|t| PathBuf::from(&t.board_source.path))
+                .unwrap_or_default()
+        } else if let PageRequest::BrowseSource(id) = request {
             self.session
                 .project
                 .algorithm(id)
-                .map(|a| PathBuf::from(&a.source_path))
+                .map(|a| PathBuf::from(&a.source.path))
                 .unwrap_or_default()
         } else {
             PathBuf::new()
@@ -83,7 +101,24 @@ impl SimBridgeApp {
         let owner = self.owner;
         self.spawn_work(ctx, move || {
             let chosen = match request {
-                PageRequest::BrowseSource(_) => file_picker::source(&suggested, owner)?,
+                PageRequest::AddCustom(id) => {
+                    let paths = file_picker::custom(owner)?;
+                    if paths.is_empty() {
+                        return Ok(WorkResult::Cancelled);
+                    }
+                    let files = paths
+                        .iter()
+                        .map(|path| {
+                            crate::project_paths::normalize_path(
+                                path.to_str().ok_or("路径包含无效字符。")?,
+                            )
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
+                    return Ok(WorkResult::CustomFiles(id, files));
+                }
+                PageRequest::BrowseSource(_) | PageRequest::BrowseBoard(_) => {
+                    file_picker::source(&suggested, owner)?
+                }
                 _ => file_picker::directory(owner)?,
             };
             let Some(path) = chosen else {
@@ -103,17 +138,19 @@ impl SimBridgeApp {
         let project = self.session.project.clone();
         let owner = self.owner;
         self.spawn_work(ctx, move || {
-            let path = if save_as || existing.is_none() {
-                let suggested = existing.unwrap_or_else(|| "pil_workbench_project.json".into());
+            let path = if let Some(path) = existing.as_ref().filter(|_| !save_as) {
+                path.clone()
+            } else {
+                let suggested = existing
+                    .clone()
+                    .unwrap_or_else(|| "pil_workbench_project.json".into());
                 let Some(path) = file_picker::pick(true, &suggested, owner)? else {
                     return Ok(WorkResult::Cancelled);
                 };
                 path
-            } else {
-                existing.unwrap()
             };
-            project_file::save(&path, &project)?;
-            Ok(WorkResult::Saved(path))
+            let copy = project_file::save_from(&path, existing.as_deref(), project)?;
+            Ok(WorkResult::Saved(path, copy))
         });
     }
 

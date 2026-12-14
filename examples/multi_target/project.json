@@ -1,6 +1,13 @@
 {
   "format_version": 5,
   "project": {
+    "project_id": "a2abdc3a-2e65-4bea-9ec3-ea99c9e079b2",
+    "counters": {
+      "target": 3,
+      "peripheral": 31,
+      "io_device": 106,
+      "algorithm": 106
+    },
     "name": "多板卡 PIL 示例",
     "dsp_output": "",
     "sfun_output": "",
@@ -69,6 +76,11 @@
         "id": 2,
         "name": "板卡 B",
         "kind": "C6655",
+        "c6655": {
+          "cpu_mhz": 1000,
+          "ddr3_base": 2147483648,
+          "ddr3_size_mib": 512
+        },
         "package": "",
         "abi": "eabi",
         "peripherals": [
@@ -91,6 +103,11 @@
         "id": 3,
         "name": "板卡 C",
         "kind": "C6655",
+        "c6655": {
+          "cpu_mhz": 1000,
+          "ddr3_base": 2147483648,
+          "ddr3_size_mib": 512
+        },
         "package": "",
         "abi": "eabi",
         "peripherals": [

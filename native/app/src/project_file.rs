@@ -1,5 +1,5 @@
 //! V5 project files: structural integrity and atomic persistence, not device validation.
-use crate::model::{Id, Project};
+use crate::model::{Id, IdCounters, Project, TargetKind};
 use crate::project_paths::normalize_path;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fs, io::Write, path::Path};
@@ -15,7 +15,7 @@ struct Document<T> {
 
 pub struct LoadedProject {
     pub project: Project,
-    pub hash_changed: bool,
+    pub needs_save: bool,
 }
 #[cfg(test)]
 pub fn load(path: &Path) -> Result<Project, String> {
@@ -32,13 +32,43 @@ pub fn load_status(path: &Path) -> Result<LoadedProject, String> {
             document.format_version
         ));
     }
-    validate_structure(&document.project)?;
     let mut project = document.project;
-    let hash_changed = crate::interface::refresh_hashes(&mut project);
+    // Early V5 drafts predate output manifests. They get a fresh identity and
+    // must pass the same explicit directory adoption as a new project.
+    let mut needs_save = false;
+    if project.project_id.is_empty() && project.counters == IdCounters::default() {
+        project.project_id = uuid::Uuid::new_v4().to_string();
+        project.counters = IdCounters::from_project(&project);
+        for target in &mut project.targets {
+            if target.kind == TargetKind::C6655 {
+                target.c6655.get_or_insert_default();
+            }
+        }
+        needs_save = true;
+    }
+    validate_structure(&project)?;
+    needs_save |= crate::interface::refresh_hashes(&mut project);
     Ok(LoadedProject {
         project,
-        hash_changed,
+        needs_save,
     })
+}
+
+/// A new destination for a previously saved project starts an independent
+/// output history. Do not touch the current session until persistence succeeds.
+pub fn save_from(
+    path: &Path,
+    previous: Option<&Path>,
+    mut project: Project,
+) -> Result<Option<Project>, String> {
+    let independent = previous.is_some_and(|old| {
+        old != path && !(cfg!(windows) && old.as_os_str().eq_ignore_ascii_case(path.as_os_str()))
+    });
+    if independent {
+        project.detach_outputs();
+    }
+    save(path, &project)?;
+    Ok(independent.then_some(project))
 }
 
 pub fn save(path: &Path, project: &Project) -> Result<(), String> {
@@ -93,11 +123,35 @@ fn check_path(path: &Path) -> Result<(), String> {
 }
 
 fn validate_structure(project: &Project) -> Result<(), String> {
+    if !uuid::Uuid::parse_str(&project.project_id)
+        .is_ok_and(|id| !id.is_nil() && id.to_string() == project.project_id)
+    {
+        return Err("工程标识无效。".into());
+    }
+    let assigned = IdCounters::from_project(project);
+    let saved = project.counters;
+    if saved.target < assigned.target
+        || saved.peripheral < assigned.peripheral
+        || saved.algorithm < assigned.algorithm
+        || saved.io_device < assigned.io_device
+    {
+        return Err("工程的编号记录与已有对象不一致。".into());
+    }
     check_stored_path(&project.dsp_output, "DSP 输出目录")?;
     check_stored_path(&project.sfun_output, "S-Function 输出目录")?;
     let mut targets = HashSet::new();
     for target in &project.targets {
         check_id(&mut targets, target.id, "板卡")?;
+        if (target.kind == TargetKind::C6655) != target.c6655.is_some() {
+            return Err(format!("板卡“{}”的芯片型号与配置不符。", target.name));
+        }
+        if target.kind != TargetKind::C6655 && !target.board_source.is_default() {
+            return Err("此板卡不支持板级源码配置。".into());
+        }
+        check_stored_path(&target.board_source.path, "板级源码路径")?;
+        for file in &target.custom_files {
+            check_stored_path(&file.source_path, "自定义文件路径")?;
+        }
         let mut peripherals = HashSet::new();
         for peripheral in &target.peripherals {
             check_id(&mut peripherals, peripheral.id, "同一板卡内的外设")?;
@@ -107,7 +161,7 @@ fn validate_structure(project: &Project) -> Result<(), String> {
     let mut bound = HashSet::new();
     for algorithm in &project.algorithms {
         check_id(&mut algorithms, algorithm.id, "算法")?;
-        check_stored_path(&algorithm.source_path, "算法源码路径")?;
+        check_stored_path(&algorithm.source.path, "算法源码路径")?;
         if !algorithm.sample_time.is_finite() {
             return Err(format!(
                 "算法“{}”的采样周期必须是有限数值。",
@@ -169,15 +223,20 @@ mod tests {
 
     fn project() -> Project {
         let target = Target {
+            board_source: Default::default(),
+            custom_files: Vec::new(),
             id: 1,
             name: "控制板".into(),
             kind: TargetKind::F28377D,
+            c6655: None,
             package: "未完成".into(),
             abi: String::new(),
             peripherals: vec![Peripheral {
                 id: 1,
                 name: "网络".into(),
                 settings: PeripheralSettings::W5300(Network {
+                    phy_addr: default_phy_address(),
+                    mac_source: MacSource::default(),
                     mac: "待配置".into(),
                     ip: String::new(),
                     subnet: String::new(),
@@ -188,6 +247,7 @@ mod tests {
         let mut second_target = target.clone();
         second_target.id = 2;
         second_target.kind = TargetKind::C6655;
+        second_target.c6655 = Some(C6655Config::default());
         let device = IoDevice {
             id: 1,
             name: "通信".into(),
@@ -203,8 +263,11 @@ mod tests {
             io_device_id: Some(1),
             sample_time: -0.25,
             payload_limit: 0,
-            source_mode: SourceMode::ExternalReference,
-            source_path: String::new(),
+            source: SourceConfig {
+                builtin: None,
+                mode: SourceMode::ExternalCopy,
+                path: String::new(),
+            },
             inputs: vec![Variable {
                 name: String::new(),
                 data_type: VariableType::Single,
@@ -213,6 +276,13 @@ mod tests {
             outputs: vec![],
         };
         Project {
+            project_id: uuid::Uuid::new_v4().to_string(),
+            counters: IdCounters {
+                target: 2,
+                io_device: 1,
+                algorithm: 1,
+                peripheral: 1,
+            },
             name: "未完成项目".into(),
             dsp_output: String::new(),
             sfun_output: String::new(),
@@ -241,20 +311,78 @@ mod tests {
     }
 
     #[test]
+    fn v5_draft_without_identity_gets_persistent_ownership_before_reuse() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("draft.json");
+        let mut doc = serde_json::json!({"format_version": 5, "project": project()});
+        let fields = doc["project"].as_object_mut().unwrap();
+        fields.remove("project_id");
+        fields.remove("counters");
+        fields["targets"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("c6655");
+        fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+
+        let loaded = load_status(&path).unwrap();
+        assert!(loaded.needs_save);
+        assert_eq!(
+            loaded.project.targets[1].c6655,
+            Some(C6655Config::default())
+        );
+        save(&path, &loaded.project).unwrap();
+        let saved = load_status(&path).unwrap();
+        assert!(!saved.needs_save);
+        assert_eq!(saved.project, loaded.project);
+    }
+
+    #[test]
+    fn saved_copy_detaches_outputs_and_deleted_objects_stay_retired_after_reopen() {
+        use crate::project_edit::{add_algorithm, add_target, delete};
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory.path().join("original.json");
+        let copy = directory.path().join("copy.json");
+        let mut p = project();
+        p.dsp_output = normalize_path(directory.path().join("dsp").to_str().unwrap()).unwrap();
+        p.sfun_output = normalize_path(directory.path().join("host").to_str().unwrap()).unwrap();
+        delete(&mut p, Selection::Algorithm(1)).unwrap();
+        delete(&mut p, Selection::Target(2)).unwrap();
+        save_from(&original, None, p.clone()).unwrap();
+        let mut reopened = load(&original).unwrap();
+        assert_eq!(reopened.project_id, p.project_id);
+        assert_eq!(
+            add_algorithm(&mut reopened, "新算法".into(), "new_loop".into()).unwrap(),
+            Selection::Algorithm(2)
+        );
+        assert_eq!(
+            add_target(&mut reopened, "新板".into(), TargetKind::C6655).unwrap(),
+            Selection::Target(3)
+        );
+        let detached = save_from(&copy, Some(&original), reopened)
+            .unwrap()
+            .unwrap();
+        assert_ne!(detached.project_id, p.project_id);
+        let persisted = load(&copy).unwrap();
+        assert_eq!(persisted.project_id, detached.project_id);
+        assert!(persisted.dsp_output.is_empty() && persisted.sfun_output.is_empty());
+        assert_eq!(load(&original).unwrap(), p);
+    }
+
+    #[test]
     fn interface_change_on_disk_is_refreshed_and_marked_for_save() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("mixed.json");
         let draft = crate::demo::project();
         save(&path, &draft).unwrap();
         let loaded = load_status(&path).unwrap();
-        assert!(!loaded.hash_changed);
+        assert!(!loaded.needs_save);
         assert_ne!(loaded.project.algorithms[0].interface_hash, 0);
         let mut json: serde_json::Value =
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         json["project"]["algorithms"][0]["inputs"][0]["dimension"] = 2.into();
         fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
         let changed = load_status(&path).unwrap();
-        assert!(changed.hash_changed);
+        assert!(changed.needs_save);
         assert_ne!(
             changed.project.algorithms[0].interface_hash,
             loaded.project.algorithms[0].interface_hash
@@ -328,7 +456,7 @@ mod tests {
         draft.dsp_output =
             normalize_path(directory.path().join("new-output").to_str().unwrap()).unwrap();
         draft.sfun_output = draft.dsp_output.clone();
-        draft.algorithms[0].source_path =
+        draft.algorithms[0].source.path =
             normalize_path(directory.path().join("new.c").to_str().unwrap()).unwrap();
         save(&path, &draft).unwrap();
         assert_eq!(load(&path).unwrap(), draft);

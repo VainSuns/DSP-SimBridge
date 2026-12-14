@@ -271,7 +271,6 @@ fn issue(algorithm: &Algorithm, field: &'static str, message: &str) -> Issue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::SourceMode;
     fn algorithm() -> Algorithm {
         Algorithm {
             id: 1,
@@ -281,8 +280,7 @@ mod tests {
             sample_time: 0.0001,
             payload_limit: 1024,
             interface_hash: 0,
-            source_mode: SourceMode::GeneratedExample,
-            source_path: String::new(),
+            source: Default::default(),
             inputs: vec![Variable {
                 name: "input_value".into(),
                 data_type: VariableType::Single,
@@ -346,7 +344,14 @@ mod tests {
         value.inputs[0].dimension = u32::MAX;
         assert!(report(&value).is_err());
         for name in [
-            "_private", "Step_Index", "PIL_channel", "Pil", "F28377D_sci", "C6655_pil", "INT", "中文",
+            "_private",
+            "Step_Index",
+            "PIL_channel",
+            "Pil",
+            "F28377D_sci",
+            "C6655_pil",
+            "INT",
+            "中文",
         ] {
             assert!(validate_name(name).is_err());
         }

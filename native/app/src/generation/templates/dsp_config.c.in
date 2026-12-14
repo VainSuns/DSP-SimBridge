@@ -7,7 +7,7 @@
 #include "pil_config_internal.h"
 #include "@NAME@_config.h"
 
-#include "pil_platform.h"
+#include "@PLATFORM_HEADER@"
 #include "@NAME@_algorithm.h"
 #include <string.h>
 @INCLUDES@

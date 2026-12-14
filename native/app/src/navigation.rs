@@ -32,7 +32,11 @@ impl Group {
                 | (Self::Algorithm, Selection::Algorithm(_))
                 | (
                     Self::Code,
-                    Selection::Sources | Selection::Generation | Selection::Preview
+                    Selection::Sources
+                        | Selection::BoardSources
+                        | Selection::CustomFiles
+                        | Selection::Generation
+                        | Selection::Preview
                 )
         )
     }
@@ -285,6 +289,8 @@ fn project_tree(
                 |ui, _| {
                     for (selected, label, icon) in [
                         (Selection::Sources, "算法源码", icons::FILE_CODE),
+                        (Selection::BoardSources,"板级源码",icons::CIRCUIT_BOARD),
+                        (Selection::CustomFiles,"自定义文件",icons::FOLDER),
                         (Selection::Generation, "生成设置", icons::SETTINGS),
                         (Selection::Preview, "生成预览", icons::FILE_SEARCH),
                     ] {

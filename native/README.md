@@ -8,15 +8,19 @@ DSP Core API 现为 3：IoDevice 使用 `open/recv/send/close` 四函数接口�
 
 1. 按下方说明编译后，打开 `native/target/release/pil-workbench.exe`。新建项目或打开 `examples/multi_target/project.json`，也可从帮助菜单载入示例。
 2. 在 Target 中创建板卡及外设，在 IoDevice 中选择所属板卡/外设并配置通道，在算法中选择 IoDevice 并编辑自身接口。一个 IoDevice 只能被一个算法使用。
-3. 在代码模块设置源码模式。支持生成示例、复制外部源码、引用外部源码。
+3. 在「代码」中配置算法源码和 C6655 板级源码，按板卡添加所需的自定义文件。
 4. 校验项目并创建生成预览，直接查看文件内容，无需设置输出目录。需要写入时点击“生成文件…”，设置 DSP 和 S-Function 输出目录，核对创建/跳过/替换/保留动作，再点击“写入文件”。
 5. 保存为 V5 JSON。打开、退出、载入示例等操作会保护未保存修改；配置不完整时可以确认保存草稿。旧版和 MAT 文件不直接打开。
 
-路径沿用绝对路径规则。将示例移动到其他目录后，写入前修改两个输出目录；外部源码路径需指向本机文件。输出不会自动清理历史文件；重命名/删除算法后，旧产物仍保留。C6655 构建使用 sources.json 精确源文件清单，F28377D 工程也应按此清单选取源文件。
+DSP 和 S-Function 使用两个互不包含的绝对路径。每个输出目录只属于一个工程，另存为独立工程时需重新选择。首次接管非空目录前请核对已有文件，未登记的源文件会保留，可能继续参与 CCS 编译。
 
-生成输出按每个 `target_<id>` 独立组织为 `core/`、`platform/`、`project/`、`instances/<名称>/` 和按需外设模块。C6655 的网络、调度和构建文件分别位于 `ndk/`、`runtime/` 和 `build/`。头文件和源文件位于同一模块。F28377D 的包含路径见 `compiler.opt`，源文件见 `sources.json`。已有 CCS 工程需更新包含路径和源文件列表。
+每块板卡输出到 `target_<id>`。F28377D 的包含路径见 `compiler.opt`，C6655 的板级实现放在 `board/`，配置文件位于 `project/c6655.cfg`。各板卡的 `sources.json` 列出参与编译的源文件。
 
-用户算法文件默认保留。修改算法或外部源码后必须重新预览；仅修改输出目录不影响内容预览。准备写入后修改配置或输出文件会阻止写入，需要重新预览并核对。生成中途失败会列出已完成、失败和未执行文件，不承诺整工程回滚。
+写入前核对待确认项。算法实现、用户配置和板级实现默认保留。选择替换已修改文件时，原文件先存入输出根目录的 `.pil-archive/`。算法换板时可以迁移用户实现，修改生成名称则需自行调整旧实现的接口。原始外部文件始终由用户管理。
+
+通过项目菜单的“清理过期文件…”可独立清理，支持已删除全部算法的工程。只有清单中已停用且未修改的生成文件可以直接清理。过期用户文件和修改过的文件需要选择归档或保留。删除板卡后，默认保留其输出目录。
+
+修改算法或外部源码后必须重新预览；仅修改输出目录不影响内容预览。准备写入后修改配置或输出文件会阻止写入，需要重新预览并核对。生成中途失败会列出已完成、失败和未执行文件，不承诺整工程回滚。
 
 ## 支持范围
 
@@ -24,6 +28,20 @@ DSP Core API 现为 3：IoDevice 使用 `open/recv/send/close` 四函数接口�
 - C6655：MCSDK 2.1 / NDK 2.21 UDP、多 Socket、专用 PIL 固件；使用 TI NIMU 中断与事件服务。每个 NDK 模块首版最多 16 个静态 IoDevice；使用按实际数量生成的 fdPoll 等待表，该配置预算不代表芯片或 FD_SETSIZE 限制。
 - 一个工程可含不同型号和同型号多板。依赖按实际使用解析，共享外设只生成/初始化一次。
 - 编辑、JSON、规则、接口 Hash、生成与提交全部在 Rust 内运行。仅生成的 MEX 构建脚本和 Simulink 仿真需要 MATLAB。
+
+## 源码来源
+
+| 方式 | 算法和 C6655 板级入口 |
+| --- | --- |
+| 内置源码 | 提供算法示例或 SOM-TL665xF 板级实现。 |
+| 外部源码 | 按入口选择一个 .c 文件，将其原始内容复制到规定的实现文件名。 |
+| 手动导入 | 生成接口和适配文件，入口实现由用户自行复制到工程或在 CCS 中提供。 |
+
+旧 V5 项目使用“引用外部源码”时，打开后需重新选择来源。选择外部源码可沿用原路径。切换到手动导入时，选择“解除管理”可保留先前的实现文件，后续不再更新或清理该文件。
+
+在「自定义文件」中选择板卡，可批量添加 .c、.h 文件。目标目录默认是 `custom`，支持 `platform`、`project`、自定义相对目录和根目录 `.`。保留原文件名，禁止与已有输出重名。只有 .c 文件列入 `sources.json`。额外的包含路径、静态库和手动导入的实现由用户在 CCS 管理。
+
+外部源码和自定义文件共用更新规则。原文件变化时，未修改的副本自动更新。仅修改副本时默认保留。两边都改动时，写入前必须选择保留或归档并替换。缺少原文件时停止生成。移除自定义文件或更改目标目录后，旧副本可单独选择保留或归档。
 
 ## 构建与核心检查
 
@@ -44,18 +62,19 @@ cargo build --offline --locked --release --manifest-path native/Cargo.toml -p pi
 | 位置 | 职责 |
 | --- | --- |
 | app/src/model.rs、project_edit.rs | 工程对象、引用和编辑规则 |
-| app/src/session.rs | 工程会话、Hash 同步和旧产物提示 |
+| app/src/session.rs | 工程会话与 Hash 同步 |
 | app/src/app/files.rs、generation.rs、jobs.rs | 分别负责文件流程、校验/生成命令和后台任务结果分发 |
 | app/src/project_file.rs、project_paths.rs、file_picker.rs | V5 JSON、路径和原生选择器 |
 | app/src/devices/ | 外设目录与默认值、通道适配/复制、资源校验和统一依赖解析 |
 | app/src/interface.rs | 原接口文本、CRC/Hash 和字节布局 |
+| app/src/sources.rs | 外部输入及自定义文件的目标路径校验 |
 | app/src/generation/ | DSP/Host 各职责生成器及复用模板 |
-| app/src/output.rs | 快照、文件动作和受保护提交 |
+| app/src/output.rs、output/ | 预览快照、清单、差异、归档和受保护提交 |
 | app/src/pages/、navigation.rs、chrome.rs | 专用页面、导航和命令入口 |
 | crates/shared-ui/ | 现有公共控件、主题、字体和图标，无 PIL 业务 |
 | ../dsp/core/ | 公共协议、PIL 状态机与四函数接口 |
 | ../dsp/targets/f28377d/ | platform、W5300、SCI 模块，头文件与源文件就近放置 |
-| ../dsp/targets/c6655/ | platform、NDK、runtime、build 模块 |
+| ../dsp/targets/c6655/ | device、board、platform、drivers/ti、NDK、runtime 和内部编译检查 |
 | ../examples/ | 当前多 Target 工程与 F28377D 双实例入口 |
 
 目标固件和仿真说明见 [F28377D/CCS 集成](../docs/ccs_integration_and_dual_instance_main.md)、[C6655 固件构建与排障](../docs/c6655_integration.md)和 [Simulink/MEX 使用指南](../docs/simulink_mex_user_guide.md)。

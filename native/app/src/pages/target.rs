@@ -39,8 +39,40 @@ pub fn show(
                     )
                 };
             });
-        } else {
-            fields::readonly(ui, "ABI", &target.abi);
+        } else if let Some(config) = &mut target.c6655 {
+            fields::pair(ui, |ui, column| {
+                if column == 0 {
+                    fields::readonly(ui, "ABI", &target.abi);
+                } else {
+                    fields::row(ui, "CPU 主频 (MHz)", |ui| {
+                        let response = ui.add(egui::DragValue::new(&mut config.cpu_mhz));
+                        fields::focus(&response, "cpu_mhz", state);
+                        out.edited |= response.changed();
+                    });
+                }
+            });
+            ui.add_space(12.);
+            fields::section(ui, "DDR3");
+            fields::pair(ui, |ui, column| {
+                if column == 0 {
+                    fields::row(ui, "起始地址", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut config.ddr3_base)
+                                .hexadecimal(8, false, true)
+                                .prefix("0x")
+                                .speed(16 * 1024 * 1024),
+                        );
+                        fields::focus(&response, "ddr3_base", state);
+                        out.edited |= response.changed();
+                    });
+                } else {
+                    fields::row(ui, "容量 (MiB)", |ui| {
+                        let response = ui.add(egui::DragValue::new(&mut config.ddr3_size_mib));
+                        fields::focus(&response, "ddr3_size_mib", state);
+                        out.edited |= response.changed();
+                    });
+                }
+            });
         }
         ui.add_space(12.);
         fields::section(ui, "外设");

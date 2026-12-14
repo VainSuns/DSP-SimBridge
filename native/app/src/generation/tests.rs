@@ -1,5 +1,5 @@
 use super::*;
-fn fixture() -> (tempfile::TempDir, Project) {
+pub(super) fn fixture() -> (tempfile::TempDir, Project) {
     let directory = tempfile::tempdir().unwrap();
     let mut project = crate::demo::project();
     project.dsp_output = directory.path().join("dsp").to_string_lossy().into_owned();
@@ -53,8 +53,8 @@ fn changed_algorithm_or_source_invalidates_content_before_write() {
     let (directory, mut project) = fixture();
     let source = directory.path().join("user.c");
     std::fs::write(&source, b"/* original */").unwrap();
-    project.algorithms[0].source_mode = SourceMode::ExternalCopy;
-    project.algorithms[0].source_path =
+    project.algorithms[0].source.mode = SourceMode::ExternalCopy;
+    project.algorithms[0].source.path =
         crate::project_paths::normalize_path(&source.to_string_lossy()).unwrap();
     let content = content_preview(&project).unwrap();
     let mut changed = project.clone();
@@ -142,8 +142,8 @@ fn external_sources_have_exact_bytes_and_are_snapshot_dependencies() {
     let path = directory.path().join("external.c");
     let bytes = b"/* external \xff */\r\n";
     std::fs::write(&path, bytes).unwrap();
-    project.algorithms[0].source_mode = SourceMode::ExternalCopy;
-    project.algorithms[0].source_path =
+    project.algorithms[0].source.mode = SourceMode::ExternalCopy;
+    project.algorithms[0].source.path =
         crate::project_paths::normalize_path(&path.to_string_lossy()).unwrap();
     let copy = build(&project).unwrap();
     assert!(copy.candidates.iter().any(|f| f.bytes == bytes));
@@ -155,31 +155,37 @@ fn external_sources_have_exact_bytes_and_are_snapshot_dependencies() {
     let snapshot = preview(&project).unwrap();
     std::fs::write(&path, b"changed").unwrap();
     assert!(commit(&snapshot, &project).is_err());
-    project.algorithms[0].source_mode = SourceMode::ExternalReference;
-    let reference = build(&project).unwrap();
-    assert_eq!(reference.dependencies.len(), 1);
-    assert!(
-        !reference
-            .candidates
-            .iter()
-            .any(|f| f.path.ends_with("instances/current_loop/current_loop_algorithm.c"))
-    );
-    let manifest = reference
+    project.algorithms[0].source.select(SourceMode::Manual);
+    let manual = build(&project).unwrap();
+    assert!(manual.dependencies.is_empty());
+    assert!(!manual.candidates.iter().any(|f| {
+        f.path
+            .ends_with("instances/current_loop/current_loop_algorithm.c")
+    }));
+    let manifest = manual
         .candidates
         .iter()
         .find(|f| f.path.ends_with("target_1/sources.json"))
         .unwrap();
     let sources: Vec<String> = serde_json::from_slice(&manifest.bytes).unwrap();
-    assert!(sources.contains(&project.algorithms[0].source_path));
+    assert!(sources.iter().all(|s| Path::new(s).is_relative()));
     assert!(
         !sources
             .iter()
             .any(|path| path == "instances/current_loop/current_loop_algorithm.c")
     );
-    // Switching to a reference excludes, rather than deletes, the user's earlier copy.
+    // Manual import detaches the previous implementation without deleting it.
+    assert!(
+        commit(&preview(&project).unwrap(), &project)
+            .unwrap()
+            .success
+    );
     assert_eq!(
-        std::fs::read(Path::new(&project.dsp_output).join("target_1/instances/current_loop/current_loop_algorithm.c"))
-            .unwrap(),
+        std::fs::read(
+            Path::new(&project.dsp_output)
+                .join("target_1/instances/current_loop/current_loop_algorithm.c")
+        )
+        .unwrap(),
         bytes
     );
 }
@@ -261,14 +267,17 @@ fn generated_host_sci_retains_existing_lifecycle_and_error_contract() {
 #[test]
 fn failed_file_commit_reports_completed_and_unattempted_files() {
     use output::{Action, Candidate, Outcome};
-    let (directory, project) = fixture();
-    let blocked = directory.path().join("blocked.c");
+    let (_directory, project) = fixture();
+    let folder = Path::new(&project.dsp_output).join("target_1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let blocked = folder.join("blocked.c");
     std::fs::write(&blocked, b"original").unwrap();
     let build = Build {
         candidates: ["first.c", "blocked.c", "last.c"]
             .into_iter()
             .map(|name| Candidate {
-                path: directory.path().join(name),
+                origin: None,
+                path: folder.join(name),
                 category: Category::Generated,
                 owner: "project".into(),
                 algorithm_id: None,
@@ -277,8 +286,9 @@ fn failed_file_commit_reports_completed_and_unattempted_files() {
             .collect(),
         dependencies: Vec::new(),
     };
-    let snapshot = output::preview(&project, build.clone()).unwrap();
-    assert_eq!(snapshot.files[1].action, Action::Replace);
+    let mut snapshot = output::prepare(&project, build.clone(), false).unwrap();
+    *snapshot.approve_adoption() = true;
+    snapshot.files[1].action = Action::Replace;
     let mut permissions = std::fs::metadata(&blocked).unwrap().permissions();
     permissions.set_readonly(true);
     std::fs::set_permissions(&blocked, permissions).unwrap();
@@ -297,9 +307,9 @@ fn failed_file_commit_reports_completed_and_unattempted_files() {
         vec![Outcome::Created, Outcome::Failed, Outcome::NotAttempted]
     );
     assert_eq!(std::fs::read(&blocked).unwrap(), b"original");
-    assert!(!directory.path().join("last.c").exists());
+    assert!(!folder.join("last.c").exists());
     assert!(report.temporary_files_remaining.is_empty());
-    assert!(std::fs::read_dir(directory.path()).unwrap().all(|entry| {
+    assert!(std::fs::read_dir(&folder).unwrap().all(|entry| {
         !entry
             .unwrap()
             .file_name()
@@ -361,7 +371,10 @@ fn distinct_c_prefixes_remain_valid_and_mac_uses_resolved_octets() {
     let first = generated
         .candidates
         .iter()
-        .find(|file| file.path.ends_with("instances/foo_B_ar/foo_B_ar_algorithm.h"))
+        .find(|file| {
+            file.path
+                .ends_with("instances/foo_B_ar/foo_B_ar_algorithm.h")
+        })
         .unwrap();
     let second = generated
         .candidates
@@ -408,9 +421,11 @@ fn generation_rejects_redirected_algorithm_output_directory() {
 #[test]
 fn changed_directory_identity_invalidates_missing_file_snapshot() {
     let (directory, project) = fixture();
-    let alias = directory.path().join("output");
+    let alias = Path::new(&project.dsp_output).join("target_1");
+    std::fs::create_dir_all(alias.parent().unwrap()).unwrap();
     let private = directory.path().join("private");
     let candidate = Candidate {
+        origin: None,
         path: alias.join("generated.c"),
         category: Category::Generated,
         owner: "project".into(),
@@ -421,7 +436,8 @@ fn changed_directory_identity_invalidates_missing_file_snapshot() {
         candidates: vec![candidate],
         dependencies: Vec::new(),
     };
-    let snapshot = output::preview(&project, build.clone()).unwrap();
+    let mut snapshot = output::prepare(&project, build.clone(), false).unwrap();
+    *snapshot.approve_adoption() = true;
     std::fs::create_dir(&private).unwrap();
     directory_alias(&alias, &private);
     let result = output::commit(&snapshot, &project, &build);

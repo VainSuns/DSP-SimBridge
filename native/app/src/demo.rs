@@ -14,14 +14,19 @@ pub fn project() -> Project {
         algorithm(id, name, generated_name)
     };
     let mut project = Project {
+        project_id: uuid::Uuid::new_v4().to_string(),
+        counters: IdCounters::default(),
         name: "多板卡 PIL 示例".into(),
         dsp_output: String::new(),
         sfun_output: String::new(),
         targets: vec![
             Target {
+                board_source: Default::default(),
+                custom_files: Vec::new(),
                 id: 1,
                 name: "板卡 A".into(),
                 kind: TargetKind::F28377D,
+                c6655: None,
                 package: "PTP".into(),
                 abi: "eabi".into(),
                 peripherals: vec![
@@ -46,9 +51,12 @@ pub fn project() -> Project {
                 ],
             },
             Target {
+                board_source: Default::default(),
+                custom_files: Vec::new(),
                 id: 2,
                 name: "板卡 B".into(),
                 kind: TargetKind::C6655,
+                c6655: Some(C6655Config::default()),
                 package: String::new(),
                 abi: "eabi".into(),
                 peripherals: vec![Peripheral {
@@ -58,9 +66,12 @@ pub fn project() -> Project {
                 }],
             },
             Target {
+                board_source: Default::default(),
+                custom_files: Vec::new(),
                 id: 3,
                 name: "板卡 C".into(),
                 kind: TargetKind::C6655,
+                c6655: Some(C6655Config::default()),
                 package: String::new(),
                 abi: "eabi".into(),
                 peripherals: vec![Peripheral {
@@ -123,12 +134,15 @@ pub fn project() -> Project {
         ],
     };
     project.io_devices = devices;
+    project.counters = IdCounters::from_project(&project);
     project
 }
 
 pub fn network(ip: &str, mac: &str) -> Network {
     Network {
         mac: mac.into(),
+        phy_addr: default_phy_address(),
+        mac_source: MacSource::default(),
         ip: ip.into(),
         subnet: "255.255.255.0".into(),
         gateway: "192.168.1.1".into(),
@@ -153,8 +167,7 @@ pub fn algorithm(id: Id, name: &str, generated_name: &str) -> Algorithm {
         io_device_id: Some(id),
         sample_time: 1e-4,
         payload_limit: 1024,
-        source_mode: SourceMode::GeneratedExample,
-        source_path: String::new(),
+        source: Default::default(),
         inputs: vec![Variable {
             name: "input_value".into(),
             data_type: VariableType::Single,

@@ -5,9 +5,10 @@ use std::{path::PathBuf, sync::mpsc};
 
 pub(super) enum WorkResult {
     Loaded(Project, PathBuf, bool),
-    Saved(PathBuf),
+    Saved(PathBuf, Option<Project>),
     Cancelled,
     Chosen(PageRequest, PathBuf),
+    CustomFiles(crate::model::Id, Vec<String>),
     Validated(Vec<Issue>, Option<bool>),
     Previewed(crate::output::Preview),
     Generated(crate::output::CommitReport),
@@ -62,18 +63,22 @@ impl SimBridgeApp {
             Ok(WorkResult::Loaded(project, path, changed)) => {
                 self.transition(Transition::Loaded(project, Some(path), changed), ctx);
             }
-            Ok(WorkResult::Saved(path)) => {
-                self.session.saved(path);
+            Ok(WorkResult::Saved(path, copy)) => {
+                if let Some(project) = copy {
+                    self.session.replace(project, Some(path));
+                    self.preview = None;
+                    self.preview_stale = false;
+                    self.generation_report = None;
+                    self.issues.clear();
+                } else {
+                    self.session.saved(path);
+                }
                 if let Some(next) = self.pending.take() {
                     // Saving may have replaced the file selected for opening.
                     if let Transition::Loaded(_, Some(path), _) = next {
                         self.spawn_work(ctx, move || {
                             let loaded = project_file::load_status(&path)?;
-                            Ok(WorkResult::Loaded(
-                                loaded.project,
-                                path,
-                                loaded.hash_changed,
-                            ))
+                            Ok(WorkResult::Loaded(loaded.project, path, loaded.needs_save))
                         });
                     } else {
                         self.apply_transition(next, ctx);
@@ -90,15 +95,11 @@ impl SimBridgeApp {
                         self.messages.open = true;
                     }
                 } else {
-                    self.issues.extend(self.session.legacy_output_warnings());
                     self.messages.open = true;
                 }
             }
             Ok(WorkResult::Previewed(preview)) => {
-                self.issues = self.session.legacy_output_warnings();
-                if !self.issues.is_empty() {
-                    self.messages.open = true;
-                }
+                self.issues.clear();
                 let state = self.page_states.entry(Selection::Preview).or_default();
                 state.preview_result = false;
                 state.preview_selected = state
@@ -109,7 +110,6 @@ impl SimBridgeApp {
                 self.generation_report = None;
             }
             Ok(WorkResult::Generated(report)) => {
-                self.session.record_output_names();
                 self.generation_report = Some(report);
                 self.preview_stale = true;
                 self.page_states
@@ -117,11 +117,29 @@ impl SimBridgeApp {
                     .or_default()
                     .preview_result = true;
             }
+            Ok(WorkResult::CustomFiles(id, paths)) => {
+                if let Some(t) = self.session.project.targets.iter_mut().find(|t| t.id == id) {
+                    t.custom_files.extend(paths.into_iter().map(|source_path| {
+                        crate::model::CustomFile {
+                            source_path,
+                            directory: "custom".into(),
+                        }
+                    }));
+                    self.changed();
+                }
+            }
             Ok(WorkResult::Chosen(request, path)) => {
                 let path = path.to_string_lossy().into_owned();
                 match request {
                     PageRequest::BrowseDsp => self.session.project.dsp_output = path,
                     PageRequest::BrowseSfun => self.session.project.sfun_output = path,
+                    PageRequest::BrowseBoard(id) => {
+                        if let Some(t) =
+                            self.session.project.targets.iter_mut().find(|t| t.id == id)
+                        {
+                            t.board_source.path = path;
+                        }
+                    }
                     PageRequest::BrowseSource(id) => {
                         if let Some(a) = self
                             .session
@@ -130,7 +148,7 @@ impl SimBridgeApp {
                             .iter_mut()
                             .find(|a| a.id == id)
                         {
-                            a.source_path = path;
+                            a.source.path = path;
                         }
                     }
                     _ => {}

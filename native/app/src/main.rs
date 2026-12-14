@@ -18,6 +18,7 @@ mod project_edit;
 mod project_file;
 mod project_paths;
 mod session;
+mod sources;
 
 const APP_NAME: &str = env!("PIL_WORKBENCH_APP_NAME");
 

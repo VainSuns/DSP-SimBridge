@@ -8,6 +8,14 @@ impl SimBridgeApp {
         }
         match command {
             Command::Preview => self.build_preview(ctx),
+            Command::Cleanup => {
+                let project = self.session.project.clone();
+                self.selected = Selection::Preview;
+                self.preview_stale = true;
+                self.spawn_work(ctx, move || {
+                    crate::generation::cleanup_preview(&project).map(WorkResult::Previewed)
+                });
+            }
             Command::Generate => self.generate(ctx),
             Command::Project => self.selected = Selection::Project,
             Command::Messages => self.messages.open = !self.messages.open,
@@ -49,7 +57,11 @@ impl SimBridgeApp {
         }
         match request {
             PageRequest::Select(selection) => self.selected = selection,
-            PageRequest::BrowseDsp | PageRequest::BrowseSfun | PageRequest::BrowseSource(_) => {
+            PageRequest::BrowseDsp
+            | PageRequest::BrowseSfun
+            | PageRequest::BrowseSource(_)
+            | PageRequest::BrowseBoard(_)
+            | PageRequest::AddCustom(_) => {
                 self.browse_path(request, ctx);
             }
             other => self.edit_request(other),

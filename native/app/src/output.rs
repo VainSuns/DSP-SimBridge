@@ -1,4 +1,7 @@
 //! Immutable candidate snapshots and guarded per-file output commits.
+mod archive;
+mod manifest;
+mod reconcile;
 use crate::model::{Id, Project};
 use std::{
     fs,
@@ -6,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Category {
     Core,
     Generated,
@@ -19,6 +22,11 @@ pub enum Action {
     Skip,
     Replace,
     Keep,
+    Decide,
+    Detach,
+    Migrate,
+    Archive,
+    Remove,
 }
 impl Action {
     pub fn label(self) -> &'static str {
@@ -28,11 +36,23 @@ impl Action {
             Self::Skip => "跳过",
             Self::Replace => "替换",
             Self::Keep => "保留",
+            Self::Decide => "待确认",
+            Self::Detach => "解除管理",
+            Self::Migrate => "迁移",
+            Self::Archive => "归档",
+            Self::Remove => "清理",
         }
     }
 }
 #[derive(Clone, Debug, PartialEq)]
+pub enum SourceOrigin {
+    Board(crate::model::SourceMode),
+    Algorithm(crate::model::SourceMode),
+    Custom,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {
+    pub origin: Option<SourceOrigin>,
     pub path: PathBuf,
     pub category: Category,
     pub owner: String,
@@ -53,7 +73,8 @@ pub struct Build {
 pub struct PreviewFile {
     pub candidate: Candidate,
     pub action: Action,
-    pub can_replace: bool,
+    pub choices: Vec<Action>,
+    pub note: String,
 }
 #[derive(Clone, Debug)]
 pub struct Preview {
@@ -62,6 +83,7 @@ pub struct Preview {
     build: Build,
     states: Vec<Option<Vec<u8>>>,
     content_only: bool,
+    plan: Option<reconcile::Plan>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -69,6 +91,9 @@ pub enum Outcome {
     Replaced,
     Skipped,
     Kept,
+    Migrated,
+    Archived,
+    Removed,
     Failed,
     NotAttempted,
 }
@@ -79,6 +104,9 @@ impl Outcome {
             Self::Replaced => "已替换",
             Self::Skipped => "已跳过",
             Self::Kept => "已保留",
+            Self::Migrated => "已迁移",
+            Self::Archived => "已归档",
+            Self::Removed => "已清理",
             Self::Failed => "失败",
             Self::NotAttempted => "未执行",
         }
@@ -138,10 +166,10 @@ fn state(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
 }
 /// Shared by full validation and preview; performs no directory or file writes.
 pub(crate) fn validate_targets(build: &Build) -> Result<(), String> {
-    let mut paths = std::collections::HashSet::new();
+    validate_layout(build)?;
     for file in &build.candidates {
-        if !file.path.is_absolute() || !paths.insert(path_key(&file.path)) {
-            return Err("候选文件路径必须唯一且为绝对路径。".into());
+        if !file.path.is_absolute() {
+            return Err("输出路径必须为绝对路径。".into());
         }
         validate_path(&file.path)?;
         let mut parent = file.path.parent();
@@ -174,8 +202,19 @@ pub(crate) fn validate_targets(build: &Build) -> Result<(), String> {
             .iter()
             .any(|source| path_key(&source.path) == path_key(&file.path))
         {
+            return Err(format!("输出文件不能覆盖外部源码：{}", file.path.display()));
+        }
+    }
+    Ok(())
+}
+/// Both content-only preview and the write pass must reject collisions, including
+/// on case-insensitive filesystems, before any source can shadow a generated file.
+pub(crate) fn validate_layout(build: &Build) -> Result<(), String> {
+    let mut paths = std::collections::HashSet::new();
+    for file in &build.candidates {
+        if !paths.insert(path_key(&file.path)) {
             return Err(format!(
-                "输出文件不能覆盖外部算法源码：{}",
+                "多个文件使用了同一输出路径：{}",
                 file.path.display()
             ));
         }
@@ -193,7 +232,7 @@ pub(crate) fn validate_targets(build: &Build) -> Result<(), String> {
     }
     Ok(())
 }
-fn path_key(path: &std::path::Path) -> String {
+pub(crate) fn path_key(path: &std::path::Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(windows) {
         text.replace('/', "\\").to_lowercase()
@@ -212,34 +251,40 @@ pub fn content_preview(project: &Project, build: Build) -> Result<Preview, Strin
             .map(|candidate| PreviewFile {
                 candidate,
                 action: Action::View,
-                can_replace: false,
+                choices: Vec::new(),
+                note: String::new(),
             })
             .collect(),
         project: project.clone(),
         build,
         states: Vec::new(),
         content_only: true,
+        plan: None,
     };
     preview.verify_dependencies()?;
     Ok(preview)
 }
 
-pub fn preview(project: &Project, build: Build) -> Result<Preview, String> {
+pub fn prepare(project: &Project, build: Build, cleanup: bool) -> Result<Preview, String> {
+    reconcile::prepare(project, build, cleanup)
+}
+fn preview(project: &Project, build: Build) -> Result<Preview, String> {
     validate_targets(&build)?;
     let mut files = Vec::new();
     let mut states = Vec::new();
     for candidate in &build.candidates {
         let existing = state(&candidate.path)?;
-        let (action, can_replace) = match &existing {
-            None => (Action::Create, false),
-            Some(bytes) if *bytes == candidate.bytes => (Action::Skip, false),
-            Some(_) if candidate.category == Category::User => (Action::Keep, true),
-            Some(_) => (Action::Replace, false),
+        let action = match &existing {
+            None => Action::Create,
+            Some(bytes) if *bytes == candidate.bytes => Action::Skip,
+            Some(_) if candidate.category == Category::User => Action::Keep,
+            Some(_) => Action::Replace,
         };
         files.push(PreviewFile {
             candidate: candidate.clone(),
             action,
-            can_replace,
+            choices: Vec::new(),
+            note: String::new(),
         });
         states.push(existing);
     }
@@ -249,12 +294,42 @@ pub fn preview(project: &Project, build: Build) -> Result<Preview, String> {
         build,
         states,
         content_only: false,
+        plan: None,
     };
     snapshot.verify_targets()?;
     snapshot.verify_dependencies()?;
     Ok(snapshot)
 }
 impl Preview {
+    pub fn cleanup(&self) -> bool {
+        self.plan.as_ref().is_some_and(|p| p.cleanup)
+    }
+    pub fn adoption(&self) -> &[PathBuf] {
+        self.plan.as_ref().map_or(&[], |p| &p.catalog.adoption)
+    }
+    pub fn unknown(&self) -> &[PathBuf] {
+        self.plan.as_ref().map_or(&[], |p| &p.catalog.unknown)
+    }
+    pub fn approve_adoption(&mut self) -> &mut bool {
+        &mut self.plan.as_mut().unwrap().approved
+    }
+    pub fn retired(&self) -> &[PathBuf] {
+        self.plan.as_ref().map_or(&[], |p| &p.retired)
+    }
+    pub fn retain(&mut self, folder: PathBuf, retain: bool) {
+        if let Some(plan) = &mut self.plan
+            && plan.retired.contains(&folder)
+        {
+            if retain {
+                plan.retained.insert(folder);
+            } else {
+                plan.retained.remove(&folder);
+            }
+        }
+    }
+    pub fn retained(&self, path: &std::path::Path) -> bool {
+        self.plan.as_ref().is_some_and(|p| p.is_retained(path))
+    }
     pub fn is_content_only(&self) -> bool {
         self.content_only
     }
@@ -285,7 +360,8 @@ impl Preview {
     }
 
     fn verify_targets(&self) -> Result<(), String> {
-        for (candidate, expected) in self.build.candidates.iter().zip(&self.states) {
+        for (file, expected) in self.files.iter().zip(&self.states) {
+            let candidate = &file.candidate;
             if state(&candidate.path)? != *expected {
                 return Err(format!(
                     "预览已失效，目标文件已变化：{}",
@@ -317,31 +393,12 @@ pub fn commit(
     }
     if snapshot.project != *current
         || snapshot.build != *build
-        || snapshot.files.len() != snapshot.build.candidates.len()
+        || snapshot.files.len() != snapshot.states.len()
     {
         return Err("工程或生成内容已变化，请重新预览。".into());
     }
-    for ((file, candidate), state) in snapshot
-        .files
-        .iter()
-        .zip(&snapshot.build.candidates)
-        .zip(&snapshot.states)
-    {
-        if file.candidate != *candidate {
-            return Err("预览内容已变化，请重新预览。".into());
-        }
-        let allowed = match state {
-            None => file.action == Action::Create,
-            Some(bytes) if *bytes == candidate.bytes => file.action == Action::Skip,
-            Some(_) if candidate.category == Category::User => {
-                matches!(file.action, Action::Keep | Action::Replace)
-            }
-            Some(_) => file.action == Action::Replace,
-        };
-        if !allowed {
-            return Err("文件处理动作不符合生成文件保护规则。".into());
-        }
-    }
+    let plan = snapshot.plan.as_ref().ok_or("请重新核对文件清单。")?;
+    plan.verify(snapshot)?;
     snapshot.verify_dependencies()?;
     snapshot.verify_targets()?;
     let mut report = CommitReport {
@@ -360,7 +417,10 @@ pub fn commit(
     };
     // Create directories first, then recheck the full snapshot before any file write.
     for (index, file) in snapshot.files.iter().enumerate() {
-        if !matches!(file.action, Action::Create | Action::Replace) {
+        if !matches!(
+            file.action,
+            Action::Create | Action::Replace | Action::Migrate
+        ) {
             continue;
         }
         let parent = file.candidate.path.parent().ok_or("候选路径没有父目录。")?;
@@ -391,21 +451,32 @@ pub fn commit(
         }
         return Ok(report);
     }
-    for (index, file) in snapshot.files.iter().enumerate() {
-        let result = match file.action {
-            Action::View => return Err("文件尚未准备写入。".into()),
-            Action::Skip => Ok(Outcome::Skipped),
-            Action::Keep => Ok(Outcome::Kept),
-            Action::Create | Action::Replace => {
-                write_file(&file.candidate, file.action, &snapshot.states[index]).map(|()| {
-                    if file.action == Action::Create {
-                        Outcome::Created
-                    } else {
-                        Outcome::Replaced
-                    }
-                })
+    let batch = uuid::Uuid::new_v4().to_string();
+    for index in 0..snapshot.files.len() {
+        // Never retire the previous implementation before every new file is in place.
+        if index == plan.active {
+            plan.catalog.verify()?;
+            snapshot.verify_dependencies()?;
+            for (file, expected) in snapshot
+                .files
+                .iter()
+                .zip(&snapshot.states)
+                .take(plan.active)
+            {
+                let wanted = if file.action == Action::Keep {
+                    expected.as_deref()
+                } else {
+                    Some(file.candidate.bytes.as_slice())
+                };
+                if state(&file.candidate.path)?.as_deref() != wanted {
+                    return Err(format!(
+                        "目标文件已变化，取消清理：{}",
+                        file.candidate.path.display()
+                    ));
+                }
             }
-        };
+        }
+        let result = archive::apply(snapshot, index, &batch, &mut report.files[index].message);
         match result {
             Ok(outcome) => report.files[index].outcome = outcome,
             Err(error) => {
@@ -417,6 +488,14 @@ pub fn commit(
                 return Ok(report);
             }
         }
+    }
+    if let Err(error) = plan.finish(snapshot) {
+        report.files.push(FileResult {
+            path: current.dsp_output.clone().into(),
+            outcome: Outcome::Failed,
+            message: error,
+        });
+        return Ok(report);
     }
     report.success = true;
     Ok(report)

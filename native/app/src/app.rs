@@ -65,6 +65,7 @@ impl SimBridgeApp {
             has_preview: self.preview.is_some(),
             generate_ready: self.preview.is_some() && !self.preview_stale,
             write_prepared: self.preview.as_ref().is_some_and(|p| !p.is_content_only()),
+            cleanup: self.preview.as_ref().is_some_and(|p| p.cleanup()),
         }
     }
 
@@ -73,6 +74,8 @@ impl SimBridgeApp {
         let (name, heading, context) = match self.selected {
             Selection::Project => (None, "项目设置", None),
             Selection::Sources => (None, "算法源码", None),
+            Selection::BoardSources => (None, "板级源码", None),
+            Selection::CustomFiles => (None, "自定义文件", None),
             Selection::Generation => (None, "生成设置", None),
             Selection::Preview => (None, "生成预览", None),
             Selection::IoDevice(id) => (
@@ -265,6 +268,9 @@ impl eframe::App for SimBridgeApp {
                     if let Selection::Algorithm(id) = issue.selection {
                         page.source_algorithm = Some(id);
                     }
+                }
+                if let Selection::Target(id) = issue.selection {
+                    page.source_target = Some(id);
                 }
                 page.focus_field = Some(issue.field);
                 if self.selected == Selection::Preview {

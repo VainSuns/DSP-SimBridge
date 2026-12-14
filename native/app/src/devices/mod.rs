@@ -1,4 +1,5 @@
 //! Device rules and resolved dependencies; generation consumes these results.
+mod c6655;
 mod catalog;
 mod channels;
 mod network;
@@ -8,10 +9,12 @@ use crate::{
     interface::{self, InterfaceReport},
     model::*,
 };
+pub(crate) use c6655::MAR_WINDOW as C6655_NDK_BYTES;
 pub use catalog::{PeripheralKind, available_peripherals};
 pub use channels::{adapt_channel, copy_channel, default_channel};
 pub use network::{canonical_ip, default_network, ipv4_u32, mac_octets};
-pub use paths::validate_external_source_path;
+
+pub(crate) use paths::validate_outputs;
 pub use sci::{
     SCI_BAUDS, SCI_MODULES, SciDescriptor, baud, control_pins, default_serial, sci_pins,
 };
@@ -48,6 +51,9 @@ pub struct ResolvedPeripheral {
 pub struct ResolvedTarget {
     pub id: Id,
     pub kind: TargetKind,
+    pub c6655: Option<C6655Config>,
+    pub board_source: SourceConfig,
+    pub custom_files: Vec<crate::sources::ResolvedCustomFile>,
     pub package: String,
     pub abi: String,
     pub peripherals: Vec<ResolvedPeripheral>,
@@ -127,7 +133,12 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
                 "采样周期须为有限正数。",
             );
         }
-        paths::validate_source(algorithm, &mut issues);
+        paths::validate_source(
+            &algorithm.source,
+            &crate::sources::builtins::ALGORITHM,
+            Selection::Algorithm(algorithm.id),
+            &mut issues,
+        );
         let interface = match interface::report(algorithm) {
             Ok(report) => Some(report),
             Err(mut errors) => {
@@ -302,6 +313,7 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
     }
 
     let mut targets = Vec::new();
+    let mut mac_addresses = HashSet::new();
     for target in &project.targets {
         let active: Vec<_> = target
             .peripherals
@@ -312,6 +324,21 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
             continue;
         }
         let selection = Selection::Target(target.id);
+        if target.kind == TargetKind::C6655 {
+            paths::validate_source(
+                &target.board_source,
+                &crate::sources::builtins::C6655_BOARD,
+                selection,
+                &mut issues,
+            );
+        }
+        let mut custom_files = Vec::new();
+        for file in &target.custom_files {
+            match crate::sources::resolve_custom(file) {
+                Ok(resolved) => custom_files.push(resolved),
+                Err(message) => error(&mut issues, selection, "custom_files", &message),
+            }
+        }
         if target.name.is_empty() {
             error(&mut issues, selection, "name", "请输入板卡名称。");
         }
@@ -325,6 +352,11 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
                 }
             }
             TargetKind::C6655 => {
+                if let Some(config) = target.c6655 {
+                    c6655::validate(config, selection, &mut issues);
+                } else {
+                    error(&mut issues, selection, "cpu_mhz", "缺少 C6655 板卡配置。");
+                }
                 if target.abi != "eabi" {
                     error(&mut issues, selection, "abi", "C6655 使用 eabi。");
                 }
@@ -378,10 +410,22 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
             };
             let sci = match &peripheral.settings {
                 PeripheralSettings::W5300(net) | PeripheralSettings::Ndk(net) => {
-                    for (field, message) in network::validate(
-                        net,
-                        matches!(peripheral.settings, PeripheralSettings::W5300(_)),
-                    ) {
+                    let ndk = matches!(peripheral.settings, PeripheralSettings::Ndk(_));
+                    if ndk && net.phy_addr > 31 {
+                        error(&mut issues, selection, "phy_addr", "PHY 地址须为 0 至 31。");
+                    }
+                    let manual_mac = !ndk || net.mac_source == MacSource::Project;
+                    if manual_mac
+                        && network::mac_octets(&net.mac).is_some_and(|m| !mac_addresses.insert(m))
+                    {
+                        error(
+                            &mut issues,
+                            selection,
+                            "mac",
+                            "此 MAC 地址已被其他网络接口使用。",
+                        );
+                    }
+                    for (field, message) in network::validate(net, manual_mac) {
                         error(&mut issues, selection, field, &message);
                     }
                     None
@@ -437,6 +481,9 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
         targets.push(ResolvedTarget {
             id: target.id,
             kind: target.kind,
+            c6655: target.c6655,
+            board_source: target.board_source.clone(),
+            custom_files,
             package: target.package.clone(),
             abi: target.abi.clone(),
             peripherals,
@@ -577,6 +624,13 @@ mod tests {
     use crate::model::{Algorithm, IoDevice, Variable, VariableType};
     fn project(directory: &std::path::Path) -> Project {
         Project {
+            project_id: uuid::Uuid::new_v4().to_string(),
+            counters: IdCounters {
+                target: 1,
+                io_device: 1,
+                algorithm: 1,
+                peripheral: 1,
+            },
             name: "验证项目".into(),
             dsp_output: crate::project_paths::normalize_path(
                 directory.join("dsp").to_str().unwrap(),
@@ -587,9 +641,12 @@ mod tests {
             )
             .unwrap(),
             targets: vec![Target {
+                board_source: Default::default(),
+                custom_files: Vec::new(),
                 id: 1,
                 name: "板卡 A".into(),
                 kind: TargetKind::F28377D,
+                c6655: None,
                 package: "PTP".into(),
                 abi: "eabi".into(),
                 peripherals: vec![Peripheral {
@@ -616,8 +673,7 @@ mod tests {
                 sample_time: 0.0001,
                 payload_limit: 1024,
                 interface_hash: 0,
-                source_mode: SourceMode::GeneratedExample,
-                source_path: String::new(),
+                source: Default::default(),
                 inputs: vec![Variable {
                     name: "input_value".into(),
                     data_type: VariableType::Single,
@@ -666,6 +722,7 @@ mod tests {
         second.id = 2;
         if let PeripheralSettings::W5300(network) = &mut second.peripherals[0].settings {
             network.ip = "192.168.1.101".into();
+            network.mac = "00:08:DC:01:02:04".into();
         }
         project.targets.push(second);
         project.io_devices[1].target_id = Some(2);
@@ -740,6 +797,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut project = project(directory.path());
         project.targets[0].kind = TargetKind::C6655;
+        project.targets[0].c6655 = Some(C6655Config::default());
         project.targets[0].peripherals[0].settings = PeripheralSettings::Ndk(default_network());
         project.io_devices[0].channel = Channel::NdkUdp { port: 5000 };
         add_algorithm(
