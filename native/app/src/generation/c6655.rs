@@ -178,11 +178,41 @@ pub(super) fn project(
          static FDPOLLITEM poll_items[{n}];\n\
          static C6655NdkRetry ndk_retry[{n}];\n\
          static C6655NdkWait network_wait = {{ channels, poll_items, ndk_retry, {n}u, pil_time_us }};\n\
-         static C6655Pil pil = {{ instances, wait_items, pil_retry, {n}u, pil_time_us, c6655_ndk_wait, &network_wait, 0 }};\n\
-         int main(void)\n{{\n    return c6655_firmware_start(&pil, &network_wait);\n}}",
+         static C6655Pil pil = {{ instances, wait_items, pil_retry, {n}u, pil_time_us, c6655_ndk_wait, &network_wait, 0 }};",
         n = names.len()
     )
     .unwrap();
+    let functions: Vec<_> = target
+        .custom_files
+        .iter()
+        .filter_map(|f| f.init.as_ref())
+        .collect();
+    let start = if functions.is_empty() {
+        "c6655_firmware_start(&pil, &network_wait)"
+    } else {
+        for f in &functions {
+            writeln!(main, "extern {};", f.signature()).unwrap();
+        }
+        main.push_str("\nstatic int pil_custom_init(void)\n{\n");
+        if functions.iter().any(|f| f.return_type == InitReturn::Int) {
+            main.push_str("    int pil_custom_result;\n");
+        }
+        for f in functions {
+            writeln!(
+                main,
+                "    c6655_startup_status.custom_init = \"{}\";",
+                f.name
+            )
+            .unwrap();
+            match f.return_type {
+                InitReturn::Void => writeln!(main, "    {}();", f.name),
+                InitReturn::Int => writeln!(main, "    pil_custom_result = {}();\n    if (pil_custom_result) return pil_custom_result;", f.name),
+            }.unwrap();
+        }
+        main.push_str("    return 0;\n}\n\n");
+        "c6655_firmware_start_with_init(&pil, &network_wait, pil_custom_init)"
+    };
+    writeln!(main, "int main(void)\n{{\n    return {start};\n}}").unwrap();
     add(
         result,
         root,

@@ -28,7 +28,9 @@ impl Plan {
         if self.decisions.len() != preview.files.len() {
             return Err("待处理文件已变化。".into());
         }
-        for ((candidate, choices), file) in self.decisions.iter().zip(&preview.files) {
+        for (i, ((candidate, choices), file)) in
+            self.decisions.iter().zip(&preview.files).enumerate()
+        {
             if candidate != &file.candidate {
                 return Err("预览已变化，请重新预览。".into());
             }
@@ -37,6 +39,15 @@ impl Plan {
             }
             if !choices.contains(&file.action) || file.action == Action::Decide {
                 return Err(format!("请先选择处理方式：{}", candidate.path.display()));
+            }
+            if i < self.active && file.action == Action::Keep {
+                if let Some(SourceOrigin::Custom(Some(init))) = &candidate.origin {
+                    init.verify(
+                        &candidate.path,
+                        preview.states[i].as_deref().unwrap_or_default(),
+                    )
+                    .map_err(|e| format!("无法保留本地副本：{e} 可选择归档并替换。"))?;
+                }
             }
         }
         self.catalog.verify()
@@ -250,7 +261,7 @@ fn plan_changes(
                 Some(
                     SourceOrigin::Algorithm(SourceMode::ExternalCopy)
                         | SourceOrigin::Board(SourceMode::ExternalCopy)
-                        | SourceOrigin::Custom
+                        | SourceOrigin::Custom(_)
                 )
             );
             let tracking_copy = external

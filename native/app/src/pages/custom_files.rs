@@ -1,8 +1,86 @@
 use super::{PageRequest, PageResponse, PageState, fields};
-use crate::model::{Project, Target, TargetKind};
+use crate::model::{CustomFile, InitFunction, Project, Target, TargetKind};
+use crate::sources::init;
 use egui::{ComboBox, RichText, TextEdit, Ui};
 use simbridge_ui::{icons, table, theme, widgets};
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{Arc, OnceLock},
+};
+
+type Choices = Arc<OnceLock<Result<Vec<InitFunction>, String>>>;
+
+fn init_selector(ui: &mut Ui, file: &mut CustomFile) -> bool {
+    let key = ui.make_persistent_id(("init-choices", &file.source_path));
+    let label = file
+        .init
+        .as_ref()
+        .map(InitFunction::signature)
+        .unwrap_or_else(|| "不调用".into());
+    let combo = ComboBox::from_id_salt("init")
+        .selected_text(&label)
+        .width(ui.available_width())
+        .truncate()
+        .show_ui(ui, |ui| {
+            let mut changed = ui
+                .selectable_value(&mut file.init, None, "不调用")
+                .changed();
+            // Read once per opening, including after edits in an external editor.
+            let choices = ui
+                .data_mut(|data| data.get_temp::<Choices>(key))
+                .unwrap_or_else(|| {
+                    let choices = Choices::default();
+                    let result = choices.clone();
+                    let path = file.source_path.clone();
+                    let ctx = ui.ctx().clone();
+                    if let Err(e) = std::thread::Builder::new().spawn(move || {
+                        let _ = result.set(init::read(&path));
+                        ctx.request_repaint();
+                    }) {
+                        let _ = choices.set(Err(e.to_string()));
+                    }
+                    ui.data_mut(|data| data.insert_temp(key, choices.clone()));
+                    choices
+                });
+            match choices.get() {
+                None => {
+                    ui.weak("正在读取…");
+                }
+                Some(Err(e)) => {
+                    ui.label(e);
+                }
+                Some(Ok(list)) if list.is_empty() => {
+                    ui.weak("未找到可调用的无参函数");
+                }
+                Some(Ok(list)) => {
+                    for f in list {
+                        changed |= ui
+                            .selectable_value(&mut file.init, Some(f.clone()), f.signature())
+                            .changed();
+                    }
+                }
+            }
+            changed
+        });
+    combo.response.on_hover_text(label);
+    if combo.inner.is_none() {
+        ui.data_mut(|data| data.remove::<Choices>(key));
+    }
+    combo.inner.unwrap_or(false)
+}
+
+fn action(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> bool {
+    let response = ui
+        .add_enabled(
+            enabled,
+            egui::Button::new(icons::centered_glyph(icon, 16., None)),
+        )
+        .on_hover_text(label)
+        .on_disabled_hover_text(label);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
+    response.clicked()
+}
 
 pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut PageResponse) {
     fields::form(ui, |ui| {
@@ -19,77 +97,117 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                 out.requests.push(PageRequest::AddCustom(board.id));
             }
         });
-        let width = ui.available_width();
-        let dir = (width * 0.27).max(116.);
-        let name = (width * 0.23).max(90.);
-        let columns = table::Columns::new([name, (width - name - dir - 40.).max(48.), dir, 40.]);
-        let mut remove = None;
-        ui.spacing_mut().item_spacing.y = 0.;
-        let (rect, _) =
-            ui.allocate_exact_size(egui::vec2(width, theme::ROW_HEIGHT), egui::Sense::hover());
-        columns.header_left(
-            ui,
-            rect,
-            ["文件名", "源文件路径", "目标目录", ""].into_iter(),
-            0.,
-        );
-        for (index, file) in board.custom_files.iter_mut().enumerate() {
-            ui.push_id((board.id, index), |ui| {
-                let row = table::selectable_row(ui, false);
-                let cells: Vec<_> = columns.cells(row.rect).collect();
-                let name = Path::new(&file.source_path)
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy();
-                table::text_cell_left(ui, cells[0], RichText::new(name))
-                    .on_hover_text(&file.source_path);
-                table::text_cell_left(ui, cells[1], RichText::new(&file.source_path))
-                    .on_hover_text(&file.source_path);
-                table::editor(ui, cells[2], 2, |ui| {
-                    ui.horizontal(|ui| {
+        let custom = board.kind == TargetKind::C6655;
+        if custom {
+            ui.weak("板级初始化后、BIOS_start 前按列表顺序调用。int 返回非零时停止启动。");
+        }
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            let width = ui.available_width().max(if custom { 690. } else { 380. });
+            ui.set_width(width);
+            let (columns, titles) = if custom {
+                (
+                    table::Columns::new([
+                        width * 0.17,
+                        width * 0.37 - 96.,
+                        width * 0.20,
+                        width * 0.26,
+                        96.,
+                    ]),
+                    vec!["文件名", "源文件路径", "目标目录", "初始化函数", "操作"],
+                )
+            } else {
+                (
+                    table::Columns::new([width * 0.23, width * 0.50 - 40., width * 0.27, 40.]),
+                    vec!["文件名", "源文件路径", "目标目录", ""],
+                )
+            };
+            let count = board.custom_files.len();
+            let mut reorder = None;
+            let mut remove = None;
+            ui.spacing_mut().item_spacing.y = 0.;
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(width, theme::ROW_HEIGHT), egui::Sense::hover());
+            columns.header_left(ui, rect, titles.into_iter(), 0.);
+            for (index, file) in board.custom_files.iter_mut().enumerate() {
+                ui.push_id((board.id, index), |ui| {
+                    let row = table::selectable_row(ui, false);
+                    let cells: Vec<_> = columns.cells(row.rect).collect();
+                    let name = Path::new(&file.source_path)
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy();
+                    table::text_cell_left(ui, cells[0], RichText::new(name))
+                        .on_hover_text(&file.source_path);
+                    table::text_cell_left(ui, cells[1], RichText::new(&file.source_path))
+                        .on_hover_text(&file.source_path);
+                    table::editor(ui, cells[2], 2, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.;
+                            let edit = ui.add(
+                                TextEdit::singleline(&mut file.directory)
+                                    .desired_width((ui.available_width() - 30.).max(45.)),
+                            );
+                            fields::focus(&edit, "custom_files", state);
+                            out.edited |= edit.changed();
+                            widgets::icon_menu(
+                                ui,
+                                icons::CHEVRON_DOWN,
+                                "选择目标目录",
+                                |ui| {
+                                    for dir in ["custom", "platform", "project", "."]
+                                        .into_iter()
+                                        .chain((board.kind == TargetKind::C6655).then_some("board"))
+                                    {
+                                        if ui
+                                            .selectable_label(
+                                                file.directory == dir,
+                                                if dir == "." { "根目录" } else { dir },
+                                            )
+                                            .clicked()
+                                        {
+                                            out.edited |= file.directory != dir;
+                                            file.directory = dir.into();
+                                            ui.close();
+                                        }
+                                    }
+                                },
+                            );
+                        })
+                        .response
+                    });
+                    if custom {
+                        if init::is_c(&file.source_path) {
+                            out.edited |=
+                                table::editor(ui, cells[3], 3, |ui| init_selector(ui, file)).inner;
+                        } else {
+                            table::text_cell_left(ui, cells[3], RichText::new("—").weak());
+                        }
+                    }
+                    let col = cells.len() - 1;
+                    table::editor(ui, cells[col], col, |ui| {
                         ui.spacing_mut().item_spacing.x = 2.;
-                        let edit = ui.add(
-                            TextEdit::singleline(&mut file.directory)
-                                .desired_width((ui.available_width() - 30.).max(45.)),
-                        );
-                        fields::focus(&edit, "custom_files", state);
-                        out.edited |= edit.changed();
-                        widgets::icon_menu(ui, icons::CHEVRON_DOWN, "选择目标目录", |ui| {
-                            for dir in ["custom", "platform", "project", "."]
-                                .into_iter()
-                                .chain((board.kind == TargetKind::C6655).then_some("board"))
-                            {
-                                if ui
-                                    .selectable_label(
-                                        file.directory == dir,
-                                        if dir == "." { "根目录" } else { dir },
-                                    )
-                                    .clicked()
-                                {
-                                    out.edited |= file.directory != dir;
-                                    file.directory = dir.into();
-                                    ui.close();
-                                }
+                        if custom {
+                            if action(ui, icons::ARROW_UP, "上移文件", index > 0) {
+                                reorder = Some((index, index - 1));
                             }
-                        });
-                    })
-                    .response
+                            if action(ui, icons::ARROW_DOWN, "下移文件", index + 1 < count) {
+                                reorder = Some((index, index + 1));
+                            }
+                        }
+                        if action(ui, icons::DELETE, "移除文件", true) {
+                            remove = Some(index);
+                        }
+                    });
                 });
-                let delete = table::editor(ui, cells[3], 3, |ui| {
-                    ui.button(icons::toolbar_glyph(icons::DELETE))
-                        .on_hover_text("移除文件")
-                        .on_disabled_hover_text("移除文件")
-                })
-                .inner;
-                if delete.clicked() {
-                    remove = Some(index);
-                }
-            });
-        }
-        if let Some(index) = remove {
-            board.custom_files.remove(index);
-            out.edited = true;
-        }
+            }
+            if let Some(index) = remove {
+                board.custom_files.remove(index);
+                out.edited = true;
+            } else if let Some((from, to)) = reorder {
+                board.custom_files.swap(from, to);
+                out.edited = true;
+            }
+        });
     });
 }
 

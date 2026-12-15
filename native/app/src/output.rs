@@ -48,7 +48,7 @@ impl Action {
 pub enum SourceOrigin {
     Board(crate::model::SourceMode),
     Algorithm(crate::model::SourceMode),
-    Custom,
+    Custom(Option<crate::model::InitFunction>),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {

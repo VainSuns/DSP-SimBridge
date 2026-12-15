@@ -1,5 +1,6 @@
 //! Source admission and target-relative destinations shared by editing and generation.
 pub mod builtins;
+pub mod init;
 
 use crate::{model::CustomFile, project_paths::normalize_path};
 use std::{
@@ -65,6 +66,7 @@ pub fn valid_component(name: &str) -> bool {
 pub struct ResolvedCustomFile {
     pub input: PathBuf,
     pub relative: PathBuf,
+    pub init: Option<crate::model::InitFunction>,
 }
 
 pub fn resolve_custom(file: &CustomFile) -> Result<ResolvedCustomFile, String> {
@@ -88,5 +90,9 @@ pub fn resolve_custom(file: &CustomFile) -> Result<ResolvedCustomFile, String> {
         }
     }
     relative.push(name);
-    Ok(ResolvedCustomFile { input, relative })
+    Ok(ResolvedCustomFile {
+        input,
+        relative,
+        init: file.init.clone(),
+    })
 }

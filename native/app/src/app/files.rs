@@ -98,6 +98,8 @@ impl SimBridgeApp {
         } else {
             PathBuf::new()
         };
+        let auto_init = matches!(request, PageRequest::AddCustom(id)
+            if self.session.project.target(id).is_some_and(|t| t.kind == crate::model::TargetKind::C6655));
         let owner = self.owner;
         self.spawn_work(ctx, move || {
             let chosen = match request {
@@ -109,9 +111,21 @@ impl SimBridgeApp {
                     let files = paths
                         .iter()
                         .map(|path| {
-                            crate::project_paths::normalize_path(
+                            let source_path = crate::project_paths::normalize_path(
                                 path.to_str().ok_or("路径包含无效字符。")?,
-                            )
+                            )?;
+                            let init = if auto_init && crate::sources::init::is_c(&source_path) {
+                                crate::sources::init::recommend(&crate::sources::init::read(
+                                    &source_path,
+                                )?)
+                            } else {
+                                None
+                            };
+                            Ok(crate::model::CustomFile {
+                                source_path,
+                                directory: "custom".into(),
+                                init,
+                            })
                         })
                         .collect::<Result<Vec<_>, String>>()?;
                     return Ok(WorkResult::CustomFiles(id, files));

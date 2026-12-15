@@ -22,6 +22,87 @@ fn write(project: &Project) {
 }
 
 #[test]
+fn c6655_custom_init_order_and_saved_selection() {
+    let (folder, mut p) = fixture();
+    for (name, source) in [
+        ("a.c", "void Setup(void) {}"),
+        ("b.c", "int Start(void) {return 7;}"),
+    ] {
+        let source_path = input(folder.path(), name, source.as_bytes());
+        let init =
+            crate::sources::init::recommend(&crate::sources::init::read(&source_path).unwrap());
+        p.targets[1].custom_files.push(CustomFile {
+            source_path,
+            directory: "custom".into(),
+            init,
+        });
+    }
+    p.targets[1].custom_files.swap(0, 1);
+    let config = folder.path().join("init.json");
+    crate::project_file::save(&config, &p).unwrap();
+    let mut p = crate::project_file::load(&config).unwrap();
+    write(&p);
+    let root = Path::new(&p.dsp_output).join("target_2");
+    let main_path = root.join("project/pil_main.c");
+    let main = fs::read_to_string(&main_path).unwrap();
+    assert!(main.contains("extern int Start(void);"));
+    assert!(main.contains("extern void Setup(void);"));
+    assert!(main.contains("c6655_firmware_start_with_init(&pil, &network_wait, pil_custom_init)"));
+    assert!(main.contains("pil_custom_result = Start();\n    if (pil_custom_result) return pil_custom_result;\n    c6655_startup_status.custom_init = \"Setup\";\n    Setup();"));
+    let firmware = fs::read_to_string(root.join("platform/c6655_firmware.c")).unwrap();
+    let hook = firmware.find("result = custom_init();").unwrap();
+    assert!(firmware.find("Pil_PlatformInit()").unwrap() < hook);
+    assert!(hook < firmware.find("Semaphore_create(").unwrap());
+    assert!(hook < firmware.find("BIOS_start();").unwrap());
+    let copy = root.join("custom/a.c");
+    fs::write(&copy, b"void Renamed(void) {}").unwrap();
+    let mut changes = preview(&p).unwrap();
+    assert!(commit(&changes, &p).unwrap_err().contains("Setup"));
+    changes
+        .files
+        .iter_mut()
+        .find(|f| f.candidate.path == copy)
+        .unwrap()
+        .action = Action::Replace;
+    assert!(commit(&changes, &p).unwrap().success);
+    for f in &mut p.targets[1].custom_files {
+        f.init = None;
+    }
+    crate::project_file::save(&config, &p).unwrap();
+    write(&crate::project_file::load(&config).unwrap());
+    let main = fs::read_to_string(main_path).unwrap();
+    assert!(!main.contains("pil_custom_init"));
+    assert!(main.contains("c6655_firmware_start(&pil, &network_wait)"));
+}
+
+#[test]
+fn invalid_initializer_selection_blocks_generation() {
+    let (folder, mut p) = fixture();
+    let file = CustomFile {
+        source_path: input(folder.path(), "setup.c", b"void Setup(void) {}"),
+        directory: "custom".into(),
+        init: Some(InitFunction {
+            name: "Setup".into(),
+            return_type: InitReturn::Int,
+        }),
+    };
+    p.targets[1].custom_files.push(file.clone());
+    assert!(
+        content_preview(&p)
+            .err()
+            .unwrap()
+            .contains("int Setup(void)")
+    );
+    fs::write(&file.source_path, b"int Setup(void) {return 0;}").unwrap();
+    assert!(content_preview(&p).is_ok());
+    p.targets[1].custom_files.push(file.clone());
+    assert!(content_preview(&p).err().unwrap().contains("重复选择"));
+    p.targets[1].custom_files.pop();
+    p.targets[0].custom_files.push(file);
+    assert!(content_preview(&p).err().unwrap().contains("仅 C6655"));
+}
+
+#[test]
 fn copied_sources_refresh_untouched_copies_and_require_a_decision_for_divergent_edits() {
     let (folder, mut p) = fixture();
     let origin = input(folder.path(), "custom_board.c", b"original");
@@ -39,6 +120,7 @@ fn copied_sources_refresh_untouched_copies_and_require_a_decision_for_divergent_
     p.targets[1].custom_files.push(CustomFile {
         source_path: header.clone(),
         directory: "custom/驱动".into(),
+        init: None,
     });
     let project_path = folder.path().join("board.json");
     crate::project_file::save(&project_path, &p).unwrap();
@@ -122,6 +204,7 @@ fn custom_destinations_are_isolated_and_cannot_shadow_generated_resources() {
         target.custom_files.push(CustomFile {
             source_path: source.clone(),
             directory: "custom".into(),
+            init: None,
         });
     }
     for bad in [
@@ -143,6 +226,7 @@ fn custom_destinations_are_isolated_and_cannot_shadow_generated_resources() {
     p.targets[1].custom_files.push(CustomFile {
         source_path: source.clone(),
         directory: "platform".into(),
+        init: None,
     });
     write(&p);
     let root = Path::new(&p.dsp_output);

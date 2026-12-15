@@ -55,13 +55,16 @@ pub(super) fn custom(
     for file in files {
         let path = root.join(&file.relative);
         let bytes = external(&file.input, result)?;
+        if let Some(init) = &file.init {
+            init.verify(&file.input, &bytes)?;
+        }
         result.candidates.push(Candidate {
             path,
             category: Category::User,
             owner: "自定义文件".into(),
             algorithm_id: None,
             bytes,
-            origin: Some(SourceOrigin::Custom),
+            origin: Some(SourceOrigin::Custom(file.init.clone())),
         });
     }
     Ok(())

@@ -12,12 +12,14 @@ typedef enum {
     C6655_STARTUP_MAC,
     C6655_STARTUP_PHY,
     C6655_STARTUP_EMAC,
-    C6655_STARTUP_READY
+    C6655_STARTUP_READY,
+    C6655_STARTUP_CUSTOM
 } C6655StartupStage;
 
 typedef struct {
     C6655StartupStage stage;
     int error;
+    const char *custom_init;
 } C6655StartupStatus;
 
 extern volatile C6655StartupStatus c6655_startup_status;

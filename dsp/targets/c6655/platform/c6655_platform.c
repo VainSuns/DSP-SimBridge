@@ -14,6 +14,7 @@ void c6655_startup_stage(C6655StartupStage stage)
 {
     c6655_startup_status.stage = stage;
     c6655_startup_status.error = 0;
+    c6655_startup_status.custom_init = 0;
 }
 
 int c6655_startup_failure(int error)

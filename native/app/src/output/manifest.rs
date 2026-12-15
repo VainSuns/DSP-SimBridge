@@ -38,13 +38,13 @@ impl Entry {
             owner: c.owner.clone(),
             source_mode: match c.origin {
                 Some(SourceOrigin::Board(mode) | SourceOrigin::Algorithm(mode)) => Some(mode),
-                Some(SourceOrigin::Custom) => Some(SourceMode::ExternalCopy),
+                Some(SourceOrigin::Custom(_)) => Some(SourceMode::ExternalCopy),
                 None => c
                     .algorithm_id
                     .and_then(|id| project.algorithm(id))
                     .map(|a| a.source.mode),
             },
-            custom: matches!(c.origin, Some(SourceOrigin::Custom)),
+            custom: matches!(c.origin, Some(SourceOrigin::Custom(_))),
             sha256: digest(&c.bytes),
             xml: if c.owner == "CCS" {
                 crate::ccs::xml_digest(&c.bytes)

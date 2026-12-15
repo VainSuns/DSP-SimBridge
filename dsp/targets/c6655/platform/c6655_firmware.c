@@ -82,6 +82,12 @@ static void pil_task(UArg a0, UArg a1)
 }
 int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network)
 {
+    return c6655_firmware_start_with_init(pil, network, 0);
+}
+
+int c6655_firmware_start_with_init(C6655Pil *pil, C6655NdkWait *network,
+                                   int (*custom_init)(void))
+{
     Error_Block error;
     Task_Params params;
     Uint16 i, j;
@@ -97,6 +103,12 @@ int c6655_firmware_start(C6655Pil *pil, C6655NdkWait *network)
             if (network->channels[i]->port == network->channels[j]->port) return c6655_startup_failure(-1);
     }
     if (Pil_PlatformInit()) return -2;
+    if (custom_init) {
+        int result;
+        c6655_startup_stage(C6655_STARTUP_CUSTOM);
+        result = custom_init();
+        if (result) return c6655_startup_failure(result);
+    }
     c6655_startup_stage(C6655_STARTUP_BIOS);
     runner = pil;
     network_wait = network;

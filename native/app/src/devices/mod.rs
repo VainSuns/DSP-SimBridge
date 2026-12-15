@@ -333,7 +333,27 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
             );
         }
         let mut custom_files = Vec::new();
+        let mut init_names = std::collections::HashSet::new();
         for file in &target.custom_files {
+            if let Some(init) = &file.init {
+                if target.kind != TargetKind::C6655
+                    || !crate::sources::init::is_c(&file.source_path)
+                {
+                    error(
+                        &mut issues,
+                        selection,
+                        "custom_files",
+                        "仅 C6655 的 .c 文件可以指定初始化函数。",
+                    );
+                } else if !init_names.insert(&init.name) {
+                    error(
+                        &mut issues,
+                        selection,
+                        "custom_files",
+                        &format!("板卡 {} 重复选择了初始化函数 {}。", target.name, init.name),
+                    );
+                }
+            }
             match crate::sources::resolve_custom(file) {
                 Ok(resolved) => custom_files.push(resolved),
                 Err(message) => error(&mut issues, selection, "custom_files", &message),

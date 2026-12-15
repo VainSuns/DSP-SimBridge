@@ -5,6 +5,7 @@ C6655 使用 Core 0 上的专用 PIL 固件。SYS/BIOS 和 TI NIMU 处理 EMAC R
 ## 板卡与 SDK
 
 - 参考板为 SOM-TL665xF。Bootloader 或 GEL 负责 CPU PLL 和 DDR3。工程中的主频和 DDR3 参数必须与硬件设置一致。
+- 内置 SOM-TL665xF 板级源码在 `c6655_board_init()` 开头开启风机，使用 Timer 2 低半部反相输出到 TIMO0。请为风机保留 Timer 2 和 TIMO0。配置失败时启动停止，`c6655_startup_status` 显示 `C6655_STARTUP_BOARD` 和错误码 `-2`。寄存器回读无法确认风机实际转动。已有工程重新生成时，请确认输出的 `board/c6655_board.c` 已包含 `fan_on()`，保留旧副本不会自动合入此改动。
 - 使用 CCS 9.3、C6000 Compiler 8.3.5、XDCtools 3.60.02.34 和同一 Processor SDK RTOS C665x 目录下的 SYS/BIOS 6.76.03.01、NDK 3.61.01.01、PDK 2.0.16。不要混入旧 MCSDK 的头文件或库。
 - 内置和外部源码模式使用 `board/c6655_board.c`。手动导入模式下由用户提供实现，接口见 `board/c6655_board.h`。启动前的 GPIO、硬件复位和 SERDES 配置放在 `c6655_board_init`。每次 MDIO 打开后通过 `c6655_board_phy_init` 初始化外部 PHY，默认实现不写寄存器。EMAC 负责 MDIO 和 SGMII 控制器，板级代码无需重复初始化。
 - 默认 PHY 地址为 1，MAC 来自 eFuse。选择板级 MAC 时需实现 `c6655_board_get_mac`，默认返回失败。三个接口均以 0 表示成功。
@@ -35,7 +36,7 @@ C6655 使用 Core 0 上的专用 PIL 固件。SYS/BIOS 和 TI NIMU 处理 EMAC R
 
 ## 关键问题
 
-- **启动失败。** 在 CCS 查看 `c6655_startup_status.stage` 和 `error`，定位最先失败的初始化阶段及返回码。
+- **启动失败。** 在 CCS 查看 `c6655_startup_status.stage` 和 `error`，定位最先失败的初始化阶段及返回码。若阶段是 `C6655_STARTUP_CUSTOM`，查看 `c6655_startup_status.custom_init` 获取当前函数名。[自定义初始化函数](../native/README.md)在板级初始化之后、创建任务之前按列表顺序执行。返回非零时跳过后续函数和 `BIOS_start()`。
 - **启动后无法握手。** 先确认固件已启动、SGMII 链路正常、IP 与 UDP 端口和生成配置一致。驱动到达链路等待阶段后，最多等待 3 秒。超时会结束本次启动，排除链路问题后重新启动固件。
 - **发送成功但 Host 收不到响应。** 在 CCS 查看两个板级累计计数器。`c6655_emac_tx_no_descriptor` 增长表示没有空闲 TX 描述符，`c6655_emac_tx_submit_errors` 增长表示 EMAC 提交失败。这些计数包含整个网口的流量，无法单独定位某个 Socket。
 - **网络退出后无法恢复。** 用 CCS 检查 `c6655_emac_dma_fault`。若置位，说明驱动无法确认 DMA 已停止。固件保留相关缓冲区并停止网络重启，需要复位目标板。

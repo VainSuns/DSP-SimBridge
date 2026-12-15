@@ -8,7 +8,7 @@ pub(super) enum WorkResult {
     Saved(PathBuf, Option<Project>),
     Cancelled,
     Chosen(PageRequest, PathBuf),
-    CustomFiles(crate::model::Id, Vec<String>),
+    CustomFiles(crate::model::Id, Vec<crate::model::CustomFile>),
     Validated(Vec<Issue>, Option<bool>),
     Previewed(crate::output::Preview),
     Generated(crate::output::CommitReport, bool),
@@ -120,14 +120,9 @@ impl SimBridgeApp {
                     .or_default()
                     .preview_result = true;
             }
-            Ok(WorkResult::CustomFiles(id, paths)) => {
+            Ok(WorkResult::CustomFiles(id, files)) => {
                 if let Some(t) = self.session.project.targets.iter_mut().find(|t| t.id == id) {
-                    t.custom_files.extend(paths.into_iter().map(|source_path| {
-                        crate::model::CustomFile {
-                            source_path,
-                            directory: "custom".into(),
-                        }
-                    }));
+                    t.custom_files.extend(files);
                     self.changed();
                 }
             }
