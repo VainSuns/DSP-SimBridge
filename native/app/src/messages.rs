@@ -34,19 +34,43 @@ impl Messages {
             .frame(widgets::dialog_frame())
             .title_frame(widgets::window_title_frame())
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    for (filter, label) in [
-                        (None, "全部"),
-                        (Some(Severity::Warning), "警告"),
-                        (Some(Severity::Error), "错误"),
+                let errors = issues
+                    .iter()
+                    .filter(|issue| issue.severity == Severity::Error)
+                    .count();
+                let warnings = issues.len() - errors;
+                ui.horizontal_wrapped(|ui| {
+                    if widgets::tab(
+                        ui,
+                        self.filter.is_none(),
+                        &format!("全部 ({})", issues.len()),
+                    )
+                    .clicked()
+                    {
+                        self.filter = None;
+                    }
+                    for (filter, icon, label, count) in [
+                        (Severity::Warning, icons::WARNING, "警告", warnings),
+                        (Severity::Error, icons::ERROR, "错误", errors),
                     ] {
-                        if widgets::tab(ui, self.filter == filter, label).clicked() {
-                            self.filter = filter;
+                        if widgets::icon_tab(
+                            ui,
+                            self.filter == Some(filter),
+                            icon,
+                            &format!("{label} ({count})"),
+                        )
+                        .clicked()
+                        {
+                            self.filter = Some(filter);
                         }
                     }
                 });
                 ui.separator();
                 egui::ScrollArea::vertical()
+                    .id_salt((
+                        "issue-list",
+                        self.filter.as_ref().map(std::mem::discriminant),
+                    ))
                     .max_height((height - 100.).max(0.))
                     .show(ui, |ui| {
                         let mut count = 0;
@@ -54,6 +78,9 @@ impl Messages {
                             self.filter.is_none_or(|filter| filter == issue.severity)
                         }) {
                             count += 1;
+                            if count > 1 {
+                                ui.separator();
+                            }
                             let (icon, color, severity) = match issue.severity {
                                 Severity::Warning => (icons::WARNING, theme::WARNING, "警告"),
                                 Severity::Error => (icons::ERROR, theme::ERROR, "错误"),
@@ -69,7 +96,11 @@ impl Messages {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui.small_button("定位").clicked() {
+                                        if ui
+                                            .link("定位")
+                                            .on_hover_text(format!("打开「{title}」的配置"))
+                                            .clicked()
+                                        {
                                             selected = Some(issue);
                                         }
                                         ui.with_layout(
@@ -87,15 +118,20 @@ impl Messages {
                                     },
                                 );
                             });
-                            ui.add(
-                                egui::Label::new(RichText::new(&issue.message).color(theme::MUTED))
-                                    .wrap(),
-                            );
+                            ui.horizontal_top(|ui| {
+                                ui.add_space(16. + ui.spacing().item_spacing.x);
+                                ui.add(egui::Label::new(&issue.message).wrap());
+                            });
                             ui.add_space(4.);
-                            ui.separator();
                         }
                         if count == 0 {
-                            ui.label("暂无配置问题");
+                            ui.weak(if issues.is_empty() {
+                                "暂无配置问题"
+                            } else if self.filter == Some(Severity::Error) {
+                                "没有错误，可切换到「全部」查看警告。"
+                            } else {
+                                "没有警告，可切换到「全部」查看错误。"
+                            });
                         }
                     });
             });

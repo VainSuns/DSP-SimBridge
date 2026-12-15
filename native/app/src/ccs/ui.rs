@@ -1,3 +1,5 @@
+mod windows;
+
 use super::{runner::*, *};
 use crate::matlab::{self, Choice};
 use crate::{
@@ -774,31 +776,7 @@ impl Controls {
         }
         if let Some((path, line)) = &self.source {
             let mut open = true;
-            egui::Window::new(format!("{} · 第 {} 行", path.display(), line))
-                .open(&mut open)
-                .default_width(720.)
-                .show(ui.ctx(), |ui| {
-                    if let Ok(src) = fs::read_to_string(path) {
-                        egui::ScrollArea::both().show(ui, |ui| {
-                            for (n, text) in src
-                                .lines()
-                                .enumerate()
-                                .skip(line.saturating_sub(10))
-                                .take(21)
-                            {
-                                let text =
-                                    egui::RichText::new(format!("{:5}  {text}", n + 1)).monospace();
-                                ui.label(if n + 1 == *line {
-                                    text.color(ui.visuals().warn_fg_color)
-                                } else {
-                                    text
-                                });
-                            }
-                        });
-                    } else {
-                        ui.label("无法读取源文件");
-                    }
-                });
+            windows::source(ui.ctx(), path, *line, &mut open);
             if !open {
                 self.source = None
             }
@@ -1065,73 +1043,7 @@ impl Controls {
     }
     fn conflicts(&mut self, ctx: &egui::Context) {
         let (p, _) = self.review.as_mut().unwrap();
-        let mut decision = None;
-        egui::Window::new("核对工程文件")
-            .collapsible(false)
-            .default_width(720.)
-            .vscroll(true)
-            .show(ctx, |ui| {
-                for path in p.adoption() {
-                    ui.label(format!("已有目录 {}", path.display()));
-                }
-                if !p.adoption().is_empty() {
-                    ui.checkbox(p.approve_adoption(), "确认接管已有输出目录");
-                }
-                for path in p.unknown() {
-                    ui.label(format!("未登记的源码 {}", path.display()));
-                }
-                for i in 0..p.files.len() {
-                    let f = &mut p.files[i];
-                    if f.choices.is_empty() {
-                        continue;
-                    }
-                    ui.separator();
-                    ui.label(f.candidate.path.display().to_string());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(&f.note);
-                        for a in &f.choices {
-                            ui.selectable_value(&mut f.action, *a, a.label());
-                        }
-                    });
-                    ui.push_id(i, |ui| {
-                        ui.collapsing("查看差异（− 本地 / + 生成）", |ui| {
-                            let local = String::from_utf8_lossy(p.existing(i).unwrap_or_default());
-                            let new = String::from_utf8_lossy(&p.files[i].candidate.bytes);
-                            let a: Vec<_> = local.lines().collect();
-                            let b: Vec<_> = new.lines().collect();
-                            egui::ScrollArea::both().max_height(220.).show(ui, |ui| {
-                                for n in 0..a.len().max(b.len()) {
-                                    if a.get(n) != b.get(n) {
-                                        if let Some(s) = a.get(n) {
-                                            ui.monospace(format!("− {} {s}", n + 1));
-                                        }
-                                        if let Some(s) = b.get(n) {
-                                            ui.monospace(format!("+ {} {s}", n + 1));
-                                        }
-                                    }
-                                }
-                            });
-                        });
-                    });
-                }
-                ui.separator();
-                ui.label("覆盖冲突文件前会自动归档。");
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            (p.adoption().is_empty() || *p.approve_adoption())
-                                && p.files.iter().all(|f| f.action != Action::Decide),
-                            egui::Button::new("继续生成"),
-                        )
-                        .clicked()
-                    {
-                        decision = Some(true)
-                    }
-                    if ui.button("取消此目标").clicked() {
-                        decision = Some(false)
-                    }
-                });
-            });
+        let decision = windows::review(ctx, p);
         if let Some(ok) = decision
             && let Some((p, tx)) = self.review.take()
         {
