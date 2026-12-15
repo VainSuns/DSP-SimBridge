@@ -5,7 +5,7 @@ use crate::{
     output::{Action, Preview},
 };
 use egui::{ComboBox, Panel, Ui};
-use simbridge_ui::{icons, theme, widgets};
+use simbridge_ui::{form, icons, theme, widgets};
 use std::{
     collections::BTreeSet,
     sync::{
@@ -16,6 +16,33 @@ use std::{
     time::Duration,
 };
 type Review = (Box<Preview>, Sender<Option<Box<Preview>>>);
+
+const SETTINGS_PAGES: [(&str, &str); 6] = [
+    ("常规", icons::SETTINGS),
+    ("CCS · 工具链", icons::WRENCH),
+    ("MATLAB · 环境", icons::TERMINAL),
+    ("会话管理", icons::PLUG),
+    ("MEX 编译", icons::BRACES),
+    ("输出与清理", icons::FOLDER_OUTPUT),
+];
+
+fn radio_pair(ui: &mut Ui, label: &str, value: &mut bool, options: [&str; 2]) {
+    form::row(ui, label, |ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        for style in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.noninteractive,
+        ] {
+            style.fg_stroke.color = theme::ACCENT;
+            style.bg_stroke = egui::Stroke::new(1., theme::MUTED.gamma_multiply(0.55));
+        }
+        for (choice, text) in [false, true].into_iter().zip(options) {
+            ui.radio_value(value, choice, egui::RichText::new(text).color(theme::TEXT));
+        }
+    });
+}
 
 #[derive(Default)]
 struct BuildEdit {
@@ -41,27 +68,24 @@ impl BuildEdit {
     ) {
         use serde_json::json;
         if self.page == 0 {
-            ui.heading("常规");
-            ui.label("工程生成成功后自动编译");
-            ui.checkbox(&mut self.project.auto_dsp, "DSP");
-            ui.checkbox(&mut self.project.auto_mex, "S-Function");
-            ui.separator();
-            ui.label("CCS 构建参数");
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut self.release, false, "Debug");
-                ui.radio_value(&mut self.release, true, "Release");
+            form::row(ui, "自动编译", |ui| {
+                ui.checkbox(&mut self.project.auto_dsp, "DSP");
+                ui.checkbox(&mut self.project.auto_mex, "S-Function");
             });
+            ui.weak("工程生成成功后，自动编译勾选的目标。");
+            ui.separator();
+            radio_pair(ui, "CCS 构建配置", &mut self.release, ["Debug", "Release"]);
             return;
         }
         if self.page == 5 {
-            ui.heading("输出与清理");
-            ui.label("MEX 产物目录");
-            ui.label(out.display().to_string());
+            form::section(ui, "MEX 产物目录");
+            ui.add(egui::Label::new(out.display().to_string()).wrap());
+            ui.separator();
             ui.label("清理仅处理当前构建目标和所选实例的受管产物。");
             ui.label("编译失败时保留旧 MEX 并标记过期。");
             return;
         }
-        ui.horizontal(|ui| {
+        form::row(ui, "配置范围", |ui| {
             ui.selectable_value(&mut self.project_scope, false, "全局默认");
             ui.selectable_value(&mut self.project_scope, true, "当前工程");
             if self.project_scope {
@@ -82,30 +106,35 @@ impl BuildEdit {
             ui.add_enabled_ui(editable, |ui| {
                 path_field(ui, "MATLAB 根目录", &mut c.root, owner);
                 path_field(ui, "MinGW（可选）", &mut c.mingw, owner);
-                ui.horizontal(|ui| {
-                    ui.label("自动启动");
-                    ui.radio_value(&mut c.desktop, false, "后台");
-                    ui.radio_value(&mut c.desktop, true, "桌面");
-                });
+                radio_pair(ui, "自动启动", &mut c.desktop, ["后台", "桌面"]);
             });
-            ui.label("使用指定安装目录中的 MATLAB C++ Engine。");
-            ui.label("MinGW 路径仅传给新启动的进程。");
+            ui.add_space(theme::GROUP_GAP);
+            ui.weak("使用指定安装目录中的 MATLAB C++ Engine。");
+            ui.weak("MinGW 路径仅传给新启动的进程。");
         } else if self.page == 4 {
             ui.add_enabled_ui(editable, |ui| {
-                ui.checkbox(&mut c.add_path, "成功后将 mex 目录加入当前 MATLAB 搜索路径");
-                ui.horizontal(|ui| {
-                    ui.label("单次操作超时（秒）");
-                    ui.add(egui::DragValue::new(&mut c.timeout).range(1..=86400));
+                form::row(ui, "MATLAB 路径", |ui| {
+                    ui.checkbox(&mut c.add_path, "成功后将 mex 目录加入当前 MATLAB 搜索路径");
+                });
+                form::row(ui, "单次操作超时", |ui| {
+                    ui.add_sized(
+                        [96., theme::ROW_HEIGHT],
+                        egui::DragValue::new(&mut c.timeout).range(1..=86400),
+                    );
+                    ui.label("秒");
                 });
             });
-            ui.label("按源码、头文件、脚本、工具链及产物摘要增量编译。");
-            ui.label("重新构建会忽略缓存。");
+            ui.add_space(theme::GROUP_GAP);
+            ui.weak("按源码、头文件、脚本、工具链及产物摘要增量编译。");
+            ui.weak("重新构建会忽略缓存。");
         } else {
             let mut request = None;
-            ui.label("在已有 MATLAB 中执行 matlab.engine.shareEngine 可供连接。");
+            ui.weak("在已有 MATLAB 中执行 matlab.engine.shareEngine 可供连接。");
             ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                ui.horizontal(|ui| {
+                form::row(ui, "可用会话", |ui| {
                     ComboBox::from_id_salt("matlab_sessions")
+                        .width(ui.available_width())
+                        .truncate()
                         .selected_text(if self.selected.is_empty() {
                             "自动选择"
                         } else {
@@ -117,17 +146,25 @@ impl BuildEdit {
                                 ui.selectable_value(&mut self.selected, n.clone(), n);
                             }
                         });
-                    if ui.button("刷新").clicked() {
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add(widgets::icon_button(icons::REFRESH, "刷新"))
+                        .clicked()
+                    {
                         request = Some(json!({"op":"list"}))
                     }
-                    if ui.button("连接").clicked() {
+                    if ui.add(widgets::icon_button(icons::PLUG, "连接")).clicked() {
                         request = Some(if self.selected.is_empty() {
                             json!({"op":"connect"})
                         } else {
                             json!({"op":"connect","name":self.selected,"explicit":true})
                         })
                     }
-                    if ui.button("断开").clicked() {
+                    if ui
+                        .add(widgets::icon_button(icons::UNPLUG, "断开"))
+                        .clicked()
+                    {
                         request = Some(json!({"op":"disconnect"}))
                     }
                 });
@@ -144,21 +181,17 @@ impl BuildEdit {
                     let _ = tx.send(service.request(&cfg, req, &cancel, &|_| {}));
                 });
             }
-            ui.label(format!(
-                "会话 · {}",
-                session["name"].as_str().unwrap_or("未连接")
-            ));
-            ui.label(format!(
-                "版本 · {}",
-                session["version"].as_str().unwrap_or("—")
-            ));
-            ui.label(format!(
-                "C 编译器 · {}",
+            ui.separator();
+            form::readonly(ui, "当前会话", session["name"].as_str().unwrap_or("未连接"));
+            form::readonly(ui, "版本", session["version"].as_str().unwrap_or("—"));
+            form::readonly(
+                ui,
+                "C 编译器",
                 session["compiler"]
                     .as_str()
                     .filter(|s| !s.is_empty())
-                    .unwrap_or("未检测到")
-            ));
+                    .unwrap_or("未检测到"),
+            );
         }
     }
 }
@@ -268,19 +301,23 @@ fn choose_directory(p: &mut Project, owner: isize) -> bool {
     false
 }
 fn path_field(ui: &mut Ui, label: &str, path: &mut PathBuf, owner: isize) -> bool {
-    simbridge_ui::form::row(ui, label, |ui| {
+    const BROWSE_WIDTH: f32 = 96.;
+    form::row(ui, label, |ui| {
         let mut s = path.display().to_string();
+        let width = (ui.available_width() - BROWSE_WIDTH - ui.spacing().item_spacing.x).max(48.);
         let mut changed = ui
-            .add(
-                egui::TextEdit::singleline(&mut s)
-                    .desired_width((ui.available_width() - 72.).max(48.)),
-            )
+            .add(egui::TextEdit::singleline(&mut s).desired_width(width))
             .on_hover_text(path.display().to_string())
             .changed();
         if changed {
             *path = s.into()
         }
-        if ui.button("浏览…").clicked()
+        if ui
+            .add_sized(
+                [BROWSE_WIDTH, theme::ROW_HEIGHT],
+                widgets::icon_button(icons::FOLDER_OPEN, "浏览…"),
+            )
+            .clicked()
             && let Ok(Some(p)) = crate::file_picker::directory(owner)
         {
             *path = p;
@@ -289,6 +326,78 @@ fn path_field(ui: &mut Ui, label: &str, path: &mut PathBuf, owner: isize) -> boo
         changed
     })
 }
+
+fn settings_status(ui: &mut Ui, status: &str, pending: bool) {
+    if status.is_empty() {
+        return;
+    }
+    let (icon, color) = if pending {
+        (icons::INFO, theme::MUTED)
+    } else if status == "已通过检查" {
+        (icons::CHECK, theme::ACCENT)
+    } else {
+        (icons::ERROR, theme::ERROR)
+    };
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        let glyph = icons::centered_glyph(icon, 16., Some(color));
+        ui.add(egui::WidgetAtom::new(glyph));
+        ui.add(egui::Label::new(egui::RichText::new(status).color(color)).truncate())
+            .on_hover_text(status);
+    });
+}
+
+fn toolchain_panel(ui: &mut Ui, e: &mut Environment, owner: isize, status: &mut String) -> bool {
+    let mut remove = false;
+    let mut updated = form::row(ui, "环境名称", |ui| {
+        ui.add(egui::TextEdit::singleline(&mut e.label).desired_width(f32::INFINITY))
+            .changed()
+    });
+    updated |= path_field(ui, "CCS 根目录", &mut e.ccs, owner);
+    updated |= path_field(ui, "SDK 根目录", &mut e.sdk, owner);
+    if updated {
+        status.clear()
+    }
+    ui.add_space(6.);
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add(widgets::icon_button(icons::FILE_SEARCH, "自动检测"))
+            .clicked()
+        {
+            let auto = Environment::detect();
+            if auto.ccs.is_dir() {
+                e.ccs = auto.ccs
+            }
+            if auto.sdk.is_dir() {
+                e.sdk = auto.sdk
+            }
+            *status = e.check().err().unwrap_or_else(|| "已通过检查".into());
+        }
+        if ui
+            .add(widgets::icon_button(icons::CHECK, "检查环境"))
+            .clicked()
+        {
+            *status = e.check().err().unwrap_or_else(|| "已通过检查".into());
+        }
+        if ui
+            .add(widgets::icon_button(icons::DELETE, "移除环境"))
+            .on_hover_text("仅移除本机配置，应用后生效")
+            .clicked()
+        {
+            remove = true
+        }
+    });
+    ui.add_space(8.);
+    ui.separator();
+    form::section(ui, "配套版本");
+    form::readonly(ui, "编译工具", "C6000 8.3.5   ·   XDCtools 3.60.02.34");
+    form::readonly(
+        ui,
+        "运行库",
+        "SYS/BIOS 6.76.03.01   ·   NDK 3.61.01.01   ·   PDK 2.0.16",
+    );
+    remove
+}
+
 impl Controls {
     pub fn busy(&self) -> bool {
         self.rx.is_some()
@@ -744,47 +853,35 @@ impl Controls {
                 egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, egui::vec2(0., 48.)),
             )
             .show(ctx, |ui| {
-                let size = egui::vec2(
-                    (ctx.content_rect().width() - 64.).clamp(420., 840.),
-                    (ctx.content_rect().height() - 96.).clamp(340., 494.),
-                );
-                ui.set_width(size.x);
+                let width = (ctx.content_rect().width() - 64.).clamp(420., 840.);
+                let height = (ctx.content_rect().height() - 208.).clamp(240., 320.);
+                ui.set_width(width);
+                ui.spacing_mut().icon_spacing = 8.;
                 ui.label(egui::RichText::new("构建设置").size(20.).strong());
-                ui.colored_label(
-                    theme::MUTED,
-                    "全局设置保存在本机，工程覆盖和自动编译选项随工程保存",
-                );
-                ui.add_space(6.);
+                ui.weak("全局设置保存在本机，工程覆盖和自动编译选项随工程保存");
                 ui.separator();
-                ui.add_space(8.);
-                let height = size.y - 136.;
                 ui.allocate_ui_with_layout(
-                    egui::vec2(size.x, height),
+                    egui::vec2(width, height),
                     egui::Layout::left_to_right(egui::Align::Min),
                     |ui| {
+                        const NAV_WIDTH: f32 = 158.;
                         ui.allocate_ui_with_layout(
-                            egui::vec2(158., height),
+                            egui::vec2(NAV_WIDTH, height),
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
-                                ui.set_width(158.);
-                                ui.set_min_height(height);
-                                for (i, title) in [
-                                    "常规",
-                                    "CCS · 工具链",
-                                    "MATLAB · 环境",
-                                    "会话管理",
-                                    "MEX 编译",
-                                    "输出与清理",
-                                ]
-                                .iter()
-                                .enumerate()
-                                {
-                                    if widgets::navigation_row(
-                                        ui,
-                                        self.draft.page == i,
-                                        (icons::toolbar_glyph(icons::SETTINGS), *title),
-                                    )
-                                    .clicked()
+                                ui.set_width(NAV_WIDTH);
+                                ui.set_height(height);
+                                ui.spacing_mut().item_spacing.y = 3.;
+                                for (i, &(title, icon)) in SETTINGS_PAGES.iter().enumerate() {
+                                    let selected = self.draft.page == i;
+                                    let tint = if selected {
+                                        theme::ACCENT
+                                    } else {
+                                        theme::MUTED
+                                    };
+                                    let glyph = icons::centered_glyph(icon, 16., Some(tint));
+                                    if widgets::navigation_row(ui, selected, (glyph, title))
+                                        .clicked()
                                     {
                                         self.draft.page = i;
                                     }
@@ -793,10 +890,13 @@ impl Controls {
                                     return;
                                 }
                                 ui.separator();
-                                ui.add_space(4.);
+                                let list_height = ui.available_height()
+                                    - theme::ROW_HEIGHT
+                                    - ui.spacing().item_spacing.y;
                                 egui::ScrollArea::vertical()
                                     .id_salt("env_list")
-                                    .max_height((height - 248.).max(48.))
+                                    .max_height(list_height.max(0.))
+                                    .min_scrolled_height(0.)
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
                                         for (i, e) in list.iter().enumerate() {
@@ -820,7 +920,6 @@ impl Controls {
                                                 self.env_index = i;
                                                 self.status.clear();
                                             }
-                                            ui.add_space(4.);
                                         }
                                     });
                                 if ui
@@ -838,14 +937,27 @@ impl Controls {
                             },
                         );
                         ui.separator();
-                        ui.add_space(10.);
                         ui.vertical(|ui| {
                             ui.set_width(ui.available_width());
-                            if self.draft.page != 1 {
-                                egui::ScrollArea::vertical()
-                                    .id_salt("build-settings")
-                                    .max_height(height)
-                                    .show(ui, |ui| {
+                            ui.set_height(height);
+                            let page = self.draft.page;
+                            ui.heading(SETTINGS_PAGES[page].0);
+                            ui.separator();
+                            let environment = if page == 1 {
+                                self.env_index = self.env_index.min(list.len().saturating_sub(1));
+                                list.get(self.env_index).map(|e| e.id.as_str())
+                            } else {
+                                None
+                            };
+                            let scroll_width = ui.spacing().scroll.bar_width + 4.;
+                            let body_width = (ui.available_width() - scroll_width).max(0.);
+                            egui::ScrollArea::vertical()
+                                .id_salt(("build-settings", page, environment))
+                                .auto_shrink([false, false])
+                                .min_scrolled_height(0.)
+                                .show(ui, |ui| {
+                                    ui.set_width(body_width);
+                                    if page != 1 {
                                         self.draft.panel(
                                             ui,
                                             owner,
@@ -854,134 +966,46 @@ impl Controls {
                                             &mut self.status,
                                             &self.out,
                                         );
-                                    });
-                                return;
-                            }
-                            ui.label(
-                                egui::RichText::new("DSP 工具链")
-                                    .heading()
-                                    .color(theme::ACCENT),
-                            );
-                            ui.colored_label(
-                                theme::MUTED,
-                                "C6655  ·  Code Composer Studio 9.3  ·  Processor SDK RTOS",
-                            );
-                            ui.add_space(5.);
-                            ui.separator();
-                            ui.add_space(6.);
-                            self.env_index = self.env_index.min(list.len().saturating_sub(1));
-                            let Some(e) = list.get_mut(self.env_index) else {
-                                ui.label("添加开发环境后可配置工具链路径。");
-                                return;
-                            };
-                            let mut remove = false;
-                            ui.push_id(e.id.clone(), |ui| {
-                                egui::ScrollArea::vertical()
-                                .max_height(height - 66.)
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    let mut updated =
-                                        simbridge_ui::form::row(ui, "环境名称", |ui| {
-                                            ui.add(
-                                                egui::TextEdit::singleline(&mut e.label)
-                                                    .desired_width(f32::INFINITY),
-                                            )
-                                            .changed()
-                                        });
-                                    updated |= path_field(ui, "CCS 根目录", &mut e.ccs, owner);
-                                    updated |= path_field(ui, "SDK 根目录", &mut e.sdk, owner);
-                                    if updated {
-                                        self.status.clear()
+                                        return;
                                     }
-                                    ui.add_space(6.);
-                                    ui.horizontal_wrapped(|ui| {
-                                        if ui
-                                            .add(widgets::icon_button(
-                                                icons::FILE_SEARCH,
-                                                "自动检测",
-                                            ))
-                                            .clicked()
-                                        {
-                                            let auto = Environment::detect();
-                                            if auto.ccs.is_dir() {
-                                                e.ccs = auto.ccs
-                                            }
-                                            if auto.sdk.is_dir() {
-                                                e.sdk = auto.sdk
-                                            }
-                                            self.status = e
-                                                .check()
-                                                .err()
-                                                .unwrap_or_else(|| "已通过检查".into());
-                                        }
-                                        if ui
-                                            .add(widgets::icon_button(icons::CHECK, "检查环境"))
-                                            .clicked()
-                                        {
-                                            self.status = e
-                                                .check()
-                                                .err()
-                                                .unwrap_or_else(|| "已通过检查".into());
-                                        }
-                                        if ui
-                                            .add(widgets::icon_button(icons::DELETE, "移除环境"))
-                                            .on_hover_text("仅移除本机配置，应用后生效")
-                                            .clicked()
-                                        {
-                                            remove = true
-                                        }
-                                    });
-                                    ui.add_space(8.);
-                                    ui.separator();
-                                    ui.strong("配套版本");
-                                    simbridge_ui::form::readonly(
-                                        ui,
-                                        "编译工具",
-                                        "C6000 8.3.5   ·   XDCtools 3.60.02.34",
+                                    ui.weak(
+                                        "C6655  ·  Code Composer Studio 9.3  ·  Processor SDK RTOS",
                                     );
-                                    simbridge_ui::form::readonly(
-                                        ui,
-                                        "运行库",
-                                        "SYS/BIOS 6.76.03.01   ·   NDK 3.61.01.01   ·   PDK 2.0.16",
-                                    );
+                                    let Some(e) = list.get_mut(self.env_index) else {
+                                        ui.label("添加开发环境后可配置工具链路径。");
+                                        return;
+                                    };
+                                    let remove = ui
+                                        .push_id(e.id.clone(), |ui| {
+                                            toolchain_panel(ui, e, owner, &mut self.status)
+                                        })
+                                        .inner;
+                                    if remove {
+                                        list.remove(self.env_index);
+                                        self.status.clear();
+                                    }
                                 });
-                            });
-                            if remove {
-                                list.remove(self.env_index);
-                                self.status.clear();
-                            }
                         });
                     },
                 );
                 ui.separator();
                 ui.horizontal(|ui| {
-                    let status_width = (ui.available_width() - 206.).max(50.);
-                    let color = if self.status == "已通过检查" {
-                        theme::ACCENT
-                    } else {
-                        theme::ERROR
-                    };
-                    ui.allocate_ui(egui::vec2(status_width, 30.), |ui| {
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(&self.status).color(color))
-                                .truncate(),
-                        )
-                        .on_hover_text(&self.status);
-                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let button_size = [88., theme::ROW_HEIGHT];
                         if ui
-                            .add_sized([88., 28.], widgets::primary_button("应用"))
+                            .add_sized(button_size, widgets::primary_button("应用"))
                             .clicked()
                         {
                             apply = true
                         }
                         if ui
-                            .add_sized([88., 28.], egui::Button::new("取消"))
+                            .add_sized(button_size, egui::Button::new("取消"))
                             .clicked()
                         {
                             close = true
                         }
-                    });
+                        settings_status(ui, &self.status, self.draft.pending.is_some());
+                    })
                 });
             });
         if apply && self.draft.pending.is_none() {
