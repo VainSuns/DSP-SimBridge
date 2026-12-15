@@ -1,13 +1,13 @@
-use super::PageState;
+use super::{PageState, fields};
 use crate::{
     model::Project,
-    output::{Action, Candidate, CommitReport, Outcome, Preview, PreviewFile},
+    output::{Action, Candidate, CommitReport, Outcome, Preview},
 };
 use egui::{
     Align, ComboBox, CursorIcon, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
     UiBuilder, vec2,
 };
-use simbridge_ui::{code_viewer, table, theme, widgets};
+use simbridge_ui::{code_viewer, icons, table, theme, widgets};
 use std::path::Path;
 
 pub fn show(
@@ -19,62 +19,61 @@ pub fn show(
     stale: bool,
 ) {
     let Some(preview) = preview else {
-        ui.weak("尚无生成预览");
+        fields::icon_heading(ui, icons::FILE_SEARCH, "尚无生成预览");
+        ui.weak("点击上方「生成预览」查看文件内容。预览无需设置输出目录。");
         return;
     };
     let content_only = preview.is_content_only();
-    if !content_only {
-        ui.add_enabled_ui(!stale, |ui| {
-            if !preview.adoption().is_empty() {
-                let paths = preview
-                    .adoption()
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                ui.checkbox(preview.approve_adoption(), "接管已有输出目录")
-                    .on_hover_text(paths);
-            }
-            for folder in preview.retired().to_vec() {
-                let mut clean = !preview.retained(&folder);
-                if ui
-                    .checkbox(&mut clean, format!("清理已删除板卡 {}", folder.display()))
-                    .changed()
-                {
-                    preview.retain(folder, !clean);
-                }
-            }
-            if !preview.unknown().is_empty() {
-                ui.collapsing(
-                    format!("另有 {} 个未管理文件可能参与编译", preview.unknown().len()),
-                    |ui| {
-                        ScrollArea::vertical().max_height(108.).show(ui, |ui| {
-                            for path in preview.unknown() {
-                                ui.label(path.display().to_string());
-                            }
-                        });
-                    },
-                );
-            }
-        });
+    if !content_only
+        && (!preview.adoption().is_empty()
+            || !preview.retired().is_empty()
+            || !preview.unknown().is_empty())
+    {
+        ScrollArea::vertical()
+            .id_salt("preview-notices")
+            .max_height((ui.available_height() * 0.3).max(48.))
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!stale, |ui| {
+                    if !preview.adoption().is_empty() {
+                        let paths = preview
+                            .adoption()
+                            .iter()
+                            .map(|p| p.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        ui.checkbox(preview.approve_adoption(), "接管已有输出目录")
+                            .on_hover_text(paths);
+                    }
+                    for folder in preview.retired().to_vec() {
+                        let mut clean = !preview.retained(&folder);
+                        if ui
+                            .checkbox(&mut clean, format!("清理已删除板卡 {}", folder.display()))
+                            .changed()
+                        {
+                            preview.retain(folder, !clean);
+                        }
+                    }
+                    if !preview.unknown().is_empty() {
+                        ui.collapsing(
+                            RichText::new(format!(
+                                "另有 {} 个未管理文件可能参与编译",
+                                preview.unknown().len()
+                            ))
+                            .color(theme::WARNING),
+                            |ui| {
+                                for path in preview.unknown() {
+                                    ui.add(egui::Label::new(path.display().to_string()).wrap());
+                                }
+                            },
+                        );
+                    }
+                });
+            });
     }
-    let retained: Vec<_> = preview
-        .files
-        .iter()
-        .map(|f| preview.retained(&f.candidate.path))
-        .collect();
     let (bounds, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
     let (files, content, divider) = split(ui, bounds, content_only);
     pane(ui, "preview-files", files, |ui| {
-        file_table(
-            ui,
-            project,
-            state,
-            &mut preview.files,
-            stale,
-            content_only,
-            &retained,
-        );
+        file_table(ui, project, state, preview, stale);
     });
     pane(ui, "preview-content", content, |ui| {
         detail(ui, project, state, preview, report);
@@ -91,7 +90,9 @@ pub fn show(
     } else {
         CursorIcon::ResizeVertical
     };
-    let position = position.on_hover_and_drag_cursor(cursor);
+    let position = position
+        .on_hover_and_drag_cursor(cursor)
+        .on_hover_text("拖动调整分栏，双击恢复默认大小。选中后可用方向键微调。");
     position.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Splitter, position.enabled(), "调整预览分栏")
     });
@@ -123,7 +124,10 @@ pub fn show(
     } else {
         None
     };
-    if let Some(size) = resized {
+    if position.double_clicked() {
+        ui.data_mut(|data| data.remove::<f32>(position.id));
+        ui.ctx().request_repaint();
+    } else if let Some(size) = resized {
         ui.data_mut(|data| data.insert_temp(position.id, size));
         ui.ctx().request_repaint();
     }
@@ -144,18 +148,24 @@ pub fn show(
 fn split(ui: &Ui, bounds: Rect, content_only: bool) -> (Rect, Rect, Rect) {
     const HANDLE: f32 = 12.;
     let wide = bounds.width() >= 760.;
-    let (axis, default, min_size, min_content) = if wide {
-        (0, if content_only { 352. } else { 408. }, 250., 342.)
+    let (axis, default, min_size, min_content): (usize, f32, f32, f32) = if wide {
+        (
+            0,
+            if content_only { 368. } else { 464. },
+            if content_only { 250. } else { 316. },
+            342.,
+        )
     } else {
         (1, bounds.height() * 0.4, 112., 150.)
     };
     let id = ui.scope_id().with(("preview-divider", wide));
     let size = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or(default);
-    let max_size = bounds.size()[axis] - min_content - HANDLE;
+    let space = (bounds.size()[axis] - HANDLE).max(0.);
+    let max_size = (space - min_content).max(space * 0.4);
     let mut files = bounds;
-    files.max[axis] = bounds.min[axis] + size.clamp(min_size, max_size.max(min_size));
+    files.max[axis] = bounds.min[axis] + size.clamp(min_size.min(max_size), max_size);
     let mut content = bounds;
-    content.min[axis] = files.max[axis] + HANDLE;
+    content.min[axis] = (files.max[axis] + HANDLE).min(bounds.max[axis]);
     let divider = if wide {
         Rect::from_min_max(
             Pos2::new(files.right(), bounds.top()),
@@ -176,54 +186,104 @@ fn pane(ui: &mut Ui, id: &'static str, bounds: Rect, body: impl FnOnce(&mut Ui))
     body(&mut child);
 }
 
+fn action_text(action: Action, archive: bool) -> RichText {
+    let label = if archive && action == Action::Replace {
+        "归档并替换"
+    } else {
+        action.label()
+    };
+    RichText::new(label).color(match action {
+        Action::Decide | Action::Archive | Action::Remove => theme::WARNING,
+        Action::Create | Action::Replace | Action::Migrate => theme::ACCENT,
+        _ => theme::MUTED,
+    })
+}
+
 fn file_table(
     ui: &mut Ui,
     project: &Project,
     state: &mut PageState,
-    files: &mut [PreviewFile],
+    preview: &mut Preview,
     stale: bool,
-    content_only: bool,
-    retained: &[bool],
 ) {
+    let content_only = preview.is_content_only();
+    let cleanup = preview.cleanup();
+    let pending = preview
+        .files
+        .iter()
+        .filter(|file| file.action == Action::Decide && !preview.retained(&file.candidate.path))
+        .count();
+    let count = preview.files.len();
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("文件 · {}", files.len())).font(theme::section_font()));
+        ui.add(egui::WidgetAtom::new(icons::centered_glyph(
+            icons::FOLDER,
+            16.,
+            Some(theme::ACCENT),
+        )));
+        ui.label(RichText::new(format!("文件 · {count}")).font(theme::section_font()));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if stale {
                 ui.colored_label(theme::WARNING, "预览已失效");
+            } else if pending > 0 {
+                ui.colored_label(theme::WARNING, format!("待确认 · {pending}"));
+            } else if cleanup {
+                ui.weak("待清理");
             } else if !content_only {
                 ui.weak("待写入");
+            } else {
+                ui.weak("内容预览");
             }
         });
     });
-    let action_width = if content_only { 0. } else { 82. };
-    let owner_width = 84.;
-    let width = ui.available_width() - ui.spacing().scroll.allocated_width();
-    let path_width = (width - owner_width - action_width).max(54.);
+    let key = ui.make_persistent_id(("preview-columns", content_only));
+    let minimum = [104., 68., if content_only { 0. } else { 92. }];
+    let width =
+        (ui.available_width() - ui.spacing().scroll.bar_width - 4.).max(minimum.iter().sum());
+    let [owner, action] = ui
+        .data(|data| data.get_temp::<[f32; 2]>(key))
+        .unwrap_or([96., 116.]);
+    let action_width = if content_only {
+        0.
+    } else {
+        action.clamp(minimum[2], width - minimum[0] - minimum[1])
+    };
+    let owner_width = owner.clamp(minimum[1], width - minimum[0] - action_width);
+    let widths = [
+        width - owner_width - action_width,
+        owner_width,
+        action_width,
+    ];
     let titles: &[&str] = if content_only {
         &["路径", "归属"]
     } else {
         &["路径", "归属", "处理"]
     };
-    let columns = table::Columns::new(
-        [path_width, owner_width, action_width]
-            .into_iter()
-            .take(titles.len()),
-    );
+    let columns = table::Columns::new(widths.into_iter().take(titles.len()));
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.;
         let (header, _) = ui.allocate_exact_size(vec2(width, theme::ROW_HEIGHT), Sense::hover());
         columns.header_left(ui, header, titles.iter().copied(), 0.);
+        super::columns::resize(
+            ui,
+            key,
+            header,
+            0.,
+            widths,
+            minimum,
+            &["路径与归属", "归属与处理"][..titles.len() - 1],
+        );
         ScrollArea::vertical()
             .id_salt("preview-files")
             .auto_shrink([false, false])
-            .show_rows(ui, theme::ROW_HEIGHT, files.len(), |ui, visible| {
+            .show_rows(ui, theme::ROW_HEIGHT, count, |ui, visible| {
                 // Use the same width even when the scrollbar appears after a resize.
                 ui.set_width(width);
                 for index in visible {
                     ui.push_id(index, |ui| {
-                        let file = &mut files[index];
+                        let retained = preview.retained(&preview.files[index].candidate.path);
+                        let file = &mut preview.files[index];
                         let (path, owner) = file_label(project, &file.candidate, content_only);
-                        let path = path.to_string_lossy();
+                        let relative = path.to_string_lossy();
                         let selected = state.preview_selected == index;
                         let row = table::selectable_row(ui, selected);
                         row.widget_info(|| {
@@ -231,7 +291,7 @@ fn file_table(
                                 egui::Role::Row,
                                 row.enabled(),
                                 selected,
-                                format!("{path} · {owner}"),
+                                format!("{relative} · {owner}"),
                             )
                         });
                         if row.clicked() {
@@ -240,8 +300,33 @@ fn file_table(
                         }
                         let mut cells = columns.cells(row.rect);
                         if let Some(cell) = cells.next() {
-                            table::text_cell_left(ui, cell, RichText::new(path.as_ref()))
-                                .on_hover_text(file.candidate.path.display().to_string());
+                            let full_width = ui
+                                .painter()
+                                .layout_no_wrap(
+                                    relative.to_string(),
+                                    egui::TextStyle::Body.resolve(ui.style()),
+                                    theme::TEXT,
+                                )
+                                .size()
+                                .x;
+                            let label = if full_width > cell.width() - 12.
+                                && path.components().count() > 1
+                                && let Some(name) = path.file_name()
+                            {
+                                format!("…/{}", name.to_string_lossy())
+                            } else {
+                                relative.into_owned()
+                            };
+                            table::text_cell_left(
+                                ui,
+                                cell,
+                                RichText::new(label).color(if selected {
+                                    theme::ACCENT
+                                } else {
+                                    theme::TEXT
+                                }),
+                            )
+                            .on_hover_text(file.candidate.path.display().to_string());
                         }
                         if let Some(cell) = cells.next() {
                             table::text_cell_left(
@@ -252,24 +337,21 @@ fn file_table(
                             .on_hover_text(owner);
                         }
                         if let Some(cell) = cells.next() {
-                            if retained[index] {
-                                table::text_cell_left(ui, cell, RichText::new("保留"));
+                            if retained {
+                                table::text_cell_left(ui, cell, action_text(Action::Keep, false))
+                                    .on_hover_text("保留已删除板卡的输出目录");
                             } else if !file.choices.is_empty() && !stale {
                                 let action = table::editor(ui, cell, 2, |ui| {
                                     ComboBox::from_id_salt("file-action")
-                                        .selected_text(file.action.label())
+                                        .selected_text(action_text(file.action, true))
                                         .width(ui.available_width())
+                                        .truncate()
                                         .show_ui(ui, |ui| {
                                             for &choice in &file.choices {
-                                                let label = if choice == Action::Replace {
-                                                    "归档并替换"
-                                                } else {
-                                                    choice.label()
-                                                };
                                                 ui.selectable_value(
                                                     &mut file.action,
                                                     choice,
-                                                    label,
+                                                    action_text(choice, true),
                                                 );
                                             }
                                         })
@@ -279,8 +361,21 @@ fn file_table(
                                     state.preview_selected = index;
                                     state.preview_result = false;
                                 }
+                                action.inner.on_hover_ui(|ui| {
+                                    ui.label(action_text(file.action, true));
+                                    if !file.note.is_empty() {
+                                        ui.label(&file.note);
+                                    }
+                                });
                             } else {
-                                table::text_cell_left(ui, cell, RichText::new(file.action.label()));
+                                let response = table::text_cell_left(
+                                    ui,
+                                    cell,
+                                    action_text(file.action, !file.choices.is_empty()),
+                                );
+                                if !file.note.is_empty() {
+                                    response.on_hover_text(&file.note);
+                                }
                             }
                         }
                     });
@@ -298,15 +393,31 @@ fn detail(
 ) {
     if let Some(report) = report {
         ui.horizontal(|ui| {
-            if widgets::tab(ui, !state.preview_result, "文件内容").clicked() {
+            if widgets::icon_tab(ui, !state.preview_result, icons::FILE_CODE, "文件内容").clicked()
+            {
                 state.preview_result = false;
             }
-            if widgets::tab(ui, state.preview_result, "生成结果").clicked() {
+            if widgets::icon_tab(
+                ui,
+                state.preview_result,
+                if report.success {
+                    icons::CHECK
+                } else {
+                    icons::ERROR
+                },
+                if preview.cleanup() {
+                    "清理结果"
+                } else {
+                    "生成结果"
+                },
+            )
+            .clicked()
+            {
                 state.preview_result = true;
             }
         });
         if state.preview_result {
-            show_report(ui, report);
+            show_report(ui, report, preview.cleanup());
             return;
         }
     }
@@ -322,11 +433,7 @@ fn detail(
         .file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy();
-    if !file.note.is_empty() && !preview.retained(&file.candidate.path) {
-        ui.colored_label(theme::WARNING, &file.note);
-    }
-    ui.add(egui::Label::new(RichText::new(name).font(theme::section_font())).truncate())
-        .on_hover_text(file.candidate.path.display().to_string());
+    fields::icon_heading(ui, icons::FILE_CODE, &name);
     ui.add(
         egui::Label::new(
             RichText::new(format!("{owner} / {}", path.display())).color(theme::MUTED),
@@ -334,6 +441,22 @@ fn detail(
         .truncate(),
     )
     .on_hover_text(file.candidate.path.display().to_string());
+    if !preview.is_content_only() && report.is_none() {
+        let retained = preview.retained(&file.candidate.path);
+        let action = if retained { Action::Keep } else { file.action };
+        ui.horizontal(|ui| {
+            ui.label(action_text(action, !file.choices.is_empty()));
+            if !retained && !file.note.is_empty() {
+                ui.add(
+                    egui::Label::new(RichText::new(&file.note).color(theme::WARNING)).truncate(),
+                )
+                .on_hover_text(&file.note);
+            }
+        });
+        if action == Action::Keep && !file.choices.is_empty() && !retained {
+            ui.weak("下方为候选内容。保留时不会覆盖现有文件。");
+        }
+    }
     code_viewer::show(
         ui,
         ("candidate-content", &file.candidate.path),
@@ -356,24 +479,28 @@ fn preview_language(path: &Path) -> &str {
     }
 }
 
-fn show_report(ui: &mut Ui, report: &CommitReport) {
-    ui.label(if report.success {
-        "生成完成"
+fn show_report(ui: &mut Ui, report: &CommitReport, cleanup: bool) {
+    let operation = if cleanup { "清理" } else { "生成" };
+    if report.success {
+        ui.label(format!("{operation}完成 · {} 个文件", report.files.len()));
     } else {
-        "生成未完成"
-    });
+        ui.colored_label(theme::ERROR, format!("{operation}未完成"));
+    }
     ScrollArea::both()
         .id_salt("generation-results")
         .show(ui, |ui| {
             for file in &report.files {
                 ui.horizontal(|ui| {
-                    ui.colored_label(
-                        if file.outcome == Outcome::Failed {
-                            theme::ERROR
-                        } else {
-                            theme::MUTED
-                        },
-                        file.outcome.label(),
+                    let color = match file.outcome {
+                        Outcome::Failed => theme::ERROR,
+                        Outcome::NotAttempted => theme::WARNING,
+                        Outcome::Skipped | Outcome::Kept => theme::MUTED,
+                        _ => theme::ACCENT,
+                    };
+                    ui.add_sized(
+                        [64., theme::ROW_HEIGHT],
+                        egui::Label::new(RichText::new(file.outcome.label()).color(color))
+                            .halign(Align::Min),
                     );
                     ui.label(file.path.display().to_string());
                 });
