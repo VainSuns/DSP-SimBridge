@@ -1154,17 +1154,24 @@ impl Controls {
                     .inner_margin(egui::Margin::symmetric(10, 6)),
             )
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.;
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.;
                     let problems = format!("问题 ({})", self.problems.len());
-                    for (index, title) in ["输出日志", problems.as_str(), "构建结果"]
-                        .into_iter()
-                        .enumerate()
+                    for (index, (icon, title)) in [
+                        (icons::TERMINAL, "输出日志"),
+                        (icons::WARNING, problems.as_str()),
+                        (icons::FOLDER_OUTPUT, "构建结果"),
+                    ]
+                    .into_iter()
+                    .enumerate()
                     {
-                        if widgets::tab(ui, self.tab == index, title).clicked() {
+                        if widgets::icon_tab(ui, self.tab == index, icon, title).clicked() {
                             self.tab = index;
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().button_padding = egui::vec2(5., 5.);
                         if ui
                             .add(widgets::icon_button(icons::CLOSE, "").frame_when_inactive(false))
                             .on_hover_text("收起面板")
@@ -1181,51 +1188,133 @@ impl Controls {
                         }
                     });
                 });
-                // Even empty tabs must occupy the size chosen by the resize handle.
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .min_scrolled_height(0.)
-                    .id_salt(("ccs", self.tab))
-                    .stick_to_bottom(self.tab == 0)
-                    .show(ui, |ui| match self.tab {
-                        0 => {
-                            ui.monospace(&self.log);
-                        }
-                        1 => {
-                            for (dir, s) in &self.problems {
-                                if let Some((file, line)) = diagnostic(dir, s) {
-                                    if ui.link(s).on_hover_text("查看源码位置").clicked() {
-                                        self.source = Some((file, line))
-                                    }
-                                } else {
-                                    ui.label(s);
+                egui::Frame::NONE
+                    .fill(theme::TOOLBAR)
+                    .corner_radius(4)
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        // Even empty tabs must occupy the size chosen by the resize handle.
+                        egui::ScrollArea::both()
+                            .auto_shrink([false, false])
+                            .min_scrolled_height(0.)
+                            .id_salt(("ccs", self.tab))
+                            .stick_to_bottom(self.tab == 0)
+                            .show(ui, |ui| match self.tab {
+                                0 if self.log.is_empty() => {
+                                    ui.weak("暂无输出日志");
                                 }
-                            }
-                        }
-                        _ => {
-                            for (line, root) in &self.results {
-                                ui.horizontal(|ui| {
-                                    if root.is_dir() && ui.button("目录").clicked() {
-                                        let _ = std::process::Command::new("explorer.exe")
-                                            .arg(root)
-                                            .spawn();
-                                    }
-                                    if let Some((_, path)) = line.rsplit_once("   ")
-                                        && path.ends_with(".out")
-                                        && Path::new(path).with_extension("map").is_file()
-                                        && ui.button("Map").clicked()
-                                    {
-                                        let _ = std::process::Command::new("notepad.exe")
-                                            .arg(Path::new(path).with_extension("map"))
-                                            .spawn();
-                                    }
-                                    ui.label(line);
-                                });
-                            }
-                        }
+                                0 => {
+                                    let log = egui::RichText::new(&self.log)
+                                        .monospace()
+                                        .line_height(Some(20.));
+                                    ui.add(egui::Label::new(log).extend().selectable(true));
+                                }
+                                1 => self.problem_rows(ui),
+                                _ => self.result_rows(ui),
+                            });
                     });
             });
     }
+
+    fn problem_rows(&mut self, ui: &mut Ui) {
+        if self.problems.is_empty() {
+            ui.weak("暂无问题记录");
+            return;
+        }
+        ui.spacing_mut().item_spacing.y = 0.;
+        for (dir, message) in &self.problems {
+            ui.horizontal(|ui| {
+                // Prefer the compiler's first severity marker over words in the explanation.
+                let (icon, color, severity) = problem_marker(message);
+                let glyph = icons::centered_glyph(icon, 16., Some(color));
+                ui.add(egui::WidgetAtom::new(glyph)).on_hover_text(severity);
+                if let Some((file, line)) = diagnostic(dir, message) {
+                    if ui
+                        .link(egui::RichText::new(message).color(theme::ACCENT))
+                        .on_hover_ui(|ui| {
+                            ui.label(format!("查看源码位置 · 第 {line} 行"));
+                            ui.weak(file.display().to_string());
+                        })
+                        .clicked()
+                    {
+                        self.source = Some((file, line));
+                    }
+                } else {
+                    ui.label(message);
+                }
+            });
+        }
+    }
+
+    fn result_rows(&self, ui: &mut Ui) {
+        if self.results.is_empty() {
+            ui.weak("暂无构建结果");
+            return;
+        }
+        ui.spacing_mut().button_padding = egui::vec2(6., 4.);
+        egui::Grid::new("build-results")
+            .min_col_width(0.)
+            .min_row_height(theme::ROW_HEIGHT)
+            .spacing([10., 2.])
+            .show(ui, |ui| {
+                for (line, root) in &self.results {
+                    if root.is_dir() {
+                        if ui
+                            .add(widgets::icon_button(icons::FOLDER_OPEN, "目录"))
+                            .on_hover_ui(|ui| {
+                                ui.label(root.display().to_string());
+                            })
+                            .clicked()
+                        {
+                            let _ = std::process::Command::new("explorer.exe").arg(root).spawn();
+                        }
+                    } else {
+                        ui.label("");
+                    }
+                    if let Some((_, path)) = line.rsplit_once("   ")
+                        && path.ends_with(".out")
+                        && Path::new(path).with_extension("map").is_file()
+                    {
+                        if ui
+                            .add(widgets::icon_button(icons::FILE_SEARCH, "Map"))
+                            .on_hover_text("查看 Map 文件")
+                            .clicked()
+                        {
+                            let _ = std::process::Command::new("notepad.exe")
+                                .arg(Path::new(path).with_extension("map"))
+                                .spawn();
+                        }
+                    } else {
+                        ui.label("");
+                    }
+                    // Keep the full final field, including spaces in paths and diagnostics.
+                    let mut fields = line.splitn(3, "   ");
+                    ui.add(egui::Label::new(fields.next().unwrap_or_default()).extend());
+                    let time = egui::RichText::new(fields.next().unwrap_or_default())
+                        .monospace()
+                        .color(theme::MUTED);
+                    ui.add(egui::Label::new(time).extend());
+                    ui.add(egui::Label::new(fields.next().unwrap_or_default()).extend());
+                    ui.end_row();
+                }
+            });
+    }
+}
+
+fn problem_marker(message: &str) -> (&'static str, egui::Color32, &'static str) {
+    let mut words = message.split_ascii_whitespace().peekable();
+    while let Some(word) = words.next() {
+        let marker = word.split_once(':').map_or(word, |(prefix, _)| prefix);
+        if marker.eq_ignore_ascii_case("error") {
+            break;
+        }
+        if marker.eq_ignore_ascii_case("warning")
+            && (word.contains(':') || words.peek().is_some_and(|next| next.starts_with('#')))
+        {
+            return (icons::WARNING, theme::WARNING, "警告");
+        }
+    }
+    (icons::ERROR, theme::ERROR, "错误")
 }
 
 #[cfg(test)]

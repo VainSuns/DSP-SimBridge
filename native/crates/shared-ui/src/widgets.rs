@@ -167,6 +167,19 @@ pub fn window_title_frame() -> egui::Frame {
 }
 
 pub fn tab(ui: &mut egui::Ui, selected: bool, label: &str) -> egui::Response {
+    tab_button(ui, selected, None, label)
+}
+
+pub fn icon_tab(ui: &mut egui::Ui, selected: bool, icon: &str, label: &str) -> egui::Response {
+    tab_button(ui, selected, Some(icon), label)
+}
+
+fn tab_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    icon: Option<&str>,
+    label: &str,
+) -> egui::Response {
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = egui::vec2(10., 4.);
         let color = if !ui.is_enabled() {
@@ -176,8 +189,14 @@ pub fn tab(ui: &mut egui::Ui, selected: bool, label: &str) -> egui::Response {
         } else {
             MUTED
         };
+        let text = egui::RichText::new(label).color(color);
+        let button = match icon {
+            Some(icon) => egui::Button::new((icons::centered_glyph(icon, 16., Some(color)), text))
+                .gap(BUTTON_ICON_GAP),
+            None => egui::Button::new(text),
+        };
         let response = ui.add(
-            egui::Button::new(egui::RichText::new(label).color(color))
+            button
                 .frame_when_inactive(false)
                 .min_size(egui::vec2(0., ROW_HEIGHT)),
         );
