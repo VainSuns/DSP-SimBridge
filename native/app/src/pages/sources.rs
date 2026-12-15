@@ -147,8 +147,14 @@ fn editor(
                 fields::focus(&response, "source_builtin", state);
             });
         } else if source.mode == SourceMode::ExternalCopy {
-            let (edited, browse) =
-                fields::path(ui, "源码文件", "source_path", &mut source.path, state);
+            let (edited, browse) = fields::path(
+                ui,
+                "源码文件",
+                "source_path",
+                "输入或选择 .c 源文件路径",
+                &mut source.path,
+                state,
+            );
             out.edited |= edited;
             if browse {
                 out.requests.push(request);

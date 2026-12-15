@@ -1,6 +1,7 @@
 use super::PageState;
 use egui::{Response, Ui};
 pub use simbridge_ui::form::{form, pair, readonly, row, section};
+use simbridge_ui::{icons, theme, widgets};
 
 pub fn text(
     ui: &mut Ui,
@@ -63,15 +64,21 @@ pub fn path(
     ui: &mut Ui,
     label: &str,
     key: &'static str,
+    hint: &str,
     value: &mut String,
     state: &mut PageState,
 ) -> (bool, bool) {
+    const BROWSE_WIDTH: f32 = 96.;
     row(ui, label, |ui| {
-        let width = (ui.available_width() - 68.).max(40.);
-        let response = ui.add(
+        let scrollbar = ui.spacing().scroll.bar_width + 4.;
+        let width = (ui.available_width() - scrollbar - BROWSE_WIDTH - ui.spacing().item_spacing.x)
+            .max(48.);
+        let response = ui.add_sized(
+            [width, theme::ROW_HEIGHT],
             egui::TextEdit::singleline(value)
                 .id_salt(key)
-                .desired_width(width),
+                .hint_text(hint)
+                .desired_width(f32::INFINITY),
         );
         focus(&response, key, state);
         let mut changed = response.changed();
@@ -81,7 +88,15 @@ pub fn path(
                 *value = normalized;
             }
         }
-        let browse = ui.add(egui::Button::new("浏览…")).clicked();
+        if !value.is_empty() {
+            response.on_hover_text(value.as_str());
+        }
+        let browse = ui
+            .add_sized(
+                [BROWSE_WIDTH, theme::ROW_HEIGHT],
+                widgets::icon_button(icons::FOLDER_OPEN, "浏览…"),
+            )
+            .clicked();
         (changed, browse)
     })
 }
