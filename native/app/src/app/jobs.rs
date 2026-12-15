@@ -102,6 +102,7 @@ impl SimBridgeApp {
                 self.issues.clear();
                 let state = self.page_states.entry(Selection::Preview).or_default();
                 state.preview_result = false;
+                state.edited_since_preview = false;
                 state.preview_selected = state
                     .preview_selected
                     .min(preview.files.len().saturating_sub(1));

@@ -11,37 +11,19 @@ fn peripheral_header(ui: &mut Ui, board: Id) -> [f32; 2] {
         ui.allocate_exact_size(egui::vec2(width, theme::ROW_HEIGHT), egui::Sense::hover());
     let min = 80_f32.min(width * 0.5);
     let ratio = ui.data(|data| data.get_temp::<f32>(key)).unwrap_or(DEFAULT);
-    let mut left = (width * ratio).clamp(min, width - min);
-    let handle = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + left, rect.center().y),
-        egui::vec2(10., rect.height()),
-    );
-    let divider = ui
-        .interact(handle, key, egui::Sense::click_and_drag())
-        .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal)
-        .on_hover_text("拖动调整列宽，双击恢复默认比例");
-    divider.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Splitter,
-            divider.enabled(),
-            "调整名称和接口列宽",
-        )
-    });
-    if divider.double_clicked() {
-        ui.data_mut(|data| data.remove::<f32>(key));
-        left = (width * DEFAULT).clamp(min, width - min);
-    } else if divider.dragged() {
-        left = (left + divider.drag_delta().x).clamp(min, width - min);
-        ui.data_mut(|data| data.insert_temp(key, left / width));
-    }
+    let left = (width * ratio).clamp(min, width - min);
     let widths = [left, width - left];
     table::Columns::new(widths).header_left(ui, rect, ["名称", "接口"], 0.);
-    if divider.hovered() || divider.dragged() {
-        ui.painter().vline(
-            rect.left() + left,
-            rect.y_range(),
-            egui::Stroke::new(2., theme::ACCENT),
-        );
+    if let Some(change) = super::columns::divider(ui, key, rect, rect.left() + left, "名称与接口")
+    {
+        match change {
+            super::columns::Change::Reset => ui.data_mut(|data| data.remove::<f32>(key)),
+            super::columns::Change::Move(delta) => {
+                let left = (left + delta).clamp(min, width - min);
+                ui.data_mut(|data| data.insert_temp(key, left / width));
+            }
+        }
+        ui.ctx().request_repaint();
     }
     widths
 }

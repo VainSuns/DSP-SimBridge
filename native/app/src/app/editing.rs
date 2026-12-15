@@ -232,6 +232,9 @@ impl SimBridgeApp {
                 .preview
                 .as_ref()
                 .is_none_or(|preview| !preview.matches_project(&self.session.project));
+        if let Some(page) = self.page_states.get_mut(&Selection::Preview) {
+            page.edited_since_preview = self.preview_stale;
+        }
         self.issues.clear();
     }
 }

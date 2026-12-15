@@ -24,6 +24,7 @@ pub struct PageState {
     pub show_outputs: bool,
     pub preview_selected: usize,
     pub preview_result: bool,
+    pub edited_since_preview: bool,
 }
 
 #[derive(Clone, Debug)]

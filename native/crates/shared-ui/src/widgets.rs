@@ -54,13 +54,20 @@ pub fn context_menu_button<'a>(icon: &str, label: &'a str) -> egui::Button<'a> {
 }
 
 pub fn icon_menu(ui: &mut egui::Ui, icon: &str, label: &str, contents: impl FnOnce(&mut egui::Ui)) {
-    ui.menu_button(icons::centered_glyph(icon, 16., None), |ui| {
-        context_menu_style(ui);
-        contents(ui);
-    })
-    .response
-    .on_hover_text(label)
-    .on_disabled_hover_text(label);
+    let response = ui
+        .menu_button(icons::centered_glyph(icon, 16., None), |ui| {
+            context_menu_style(ui);
+            contents(ui);
+        })
+        .response
+        .on_hover_text(label)
+        .on_disabled_hover_text(label);
+    label_icon(&response, label);
+}
+
+pub fn label_icon(response: &egui::Response, label: &str) {
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
 }
 
 pub fn editor_frame() -> egui::Frame {

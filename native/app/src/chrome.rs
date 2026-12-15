@@ -273,6 +273,11 @@ pub fn editor_heading(
                                             },
                                         ),
                                     )
+                                    .on_disabled_hover_text(if state.generate_ready {
+                                        "请等待当前操作完成"
+                                    } else {
+                                        "请先重新预览，确认最新文件状态"
+                                    })
                                     .clicked()
                             {
                                 command = Some(Command::Generate);

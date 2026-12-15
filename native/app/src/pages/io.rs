@@ -3,13 +3,12 @@ use crate::model::{Variable, VariableType};
 use egui::{ComboBox, Ui};
 use simbridge_ui::{icons, table, theme, widgets};
 
-fn move_button(ui: &mut Ui, enabled: bool, icon: &str, label: &str) -> bool {
+fn move_button(ui: &mut Ui, enabled: bool, icon: &str, label: &str, reason: &str) -> bool {
     let response = ui
         .add_enabled(enabled, widgets::icon_button(icon, ""))
         .on_hover_text(label)
-        .on_disabled_hover_text(label);
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
+        .on_disabled_hover_text(if enabled { label } else { reason });
+    widgets::label_icon(&response, label);
     response.clicked()
 }
 
@@ -66,11 +65,17 @@ pub fn show(
                 .add(widgets::icon_button(icons::ADD, "添加变量"))
                 .clicked();
             ui.add_space(theme::GROUP_GAP);
+            let has_selection = selected.is_some_and(|index| index < count);
             if move_button(
                 ui,
                 selected.is_some_and(|index| index < count && index + 1 < count),
                 icons::ARROW_DOWN,
                 "下移所选变量",
+                if has_selection {
+                    "已是最后一个变量"
+                } else {
+                    "请先选择变量"
+                },
             ) {
                 move_by = 1;
             }
@@ -79,6 +84,11 @@ pub fn show(
                 selected.is_some_and(|index| index > 0 && index < count),
                 icons::ARROW_UP,
                 "上移所选变量",
+                if has_selection {
+                    "已是第一个变量"
+                } else {
+                    "请先选择变量"
+                },
             ) {
                 move_by = -1;
             }
@@ -129,12 +139,13 @@ const DEFAULT_WIDTHS: [f32; 2] = [136., 96.];
 const MIN_WIDTHS: [f32; 3] = [120., 104., 72.];
 
 fn column_widths(ui: &Ui, key: egui::Id, width: f32) -> [f32; 3] {
-    let [kind, dimension] = ui
-        .data(|data| data.get_temp::<[f32; 2]>(key))
-        .unwrap_or(DEFAULT_WIDTHS);
-    let dimension = dimension.clamp(MIN_WIDTHS[2], width - MIN_WIDTHS[0] - MIN_WIDTHS[1]);
-    let kind = kind.clamp(MIN_WIDTHS[1], width - MIN_WIDTHS[0] - dimension);
-    [width - kind - dimension, kind, dimension]
+    let [kind, dimension] = DEFAULT_WIDTHS;
+    super::columns::widths(
+        ui,
+        key,
+        [width - kind - dimension, kind, dimension],
+        MIN_WIDTHS,
+    )
 }
 
 fn table(ui: &mut Ui, variables: &mut [Variable], selected: &mut Option<usize>) -> bool {

@@ -121,7 +121,9 @@ impl BuildEdit {
                 form::row(ui, "单次操作超时", |ui| {
                     ui.add_sized(
                         [96., theme::ROW_HEIGHT],
-                        egui::DragValue::new(&mut c.timeout).range(1..=86400),
+                        egui::DragValue::new(&mut c.timeout)
+                            .range(1..=86400)
+                            .suffix(egui::Atom::grow()),
                     );
                     ui.label("秒");
                 });
@@ -612,6 +614,17 @@ impl Controls {
                             ui.selectable_value(&mut self.release, true, "Release");
                         });
                     let enabled = !ids.is_empty() && self.edit.is_none();
+                    let disabled_reason = if busy {
+                        "请等待当前构建结束"
+                    } else if blocked {
+                        "请先完成当前操作"
+                    } else if self.edit.is_some() {
+                        "请先关闭构建设置"
+                    } else if p.targets.is_empty() {
+                        "请先添加板卡"
+                    } else {
+                        "请在构建范围中选择目标"
+                    };
                     let mut action = None;
                     ui.spacing_mut().button_padding.x = 5.;
                     ui.spacing_mut().item_spacing.x = if compact { 2. } else { 4. };
@@ -638,12 +651,12 @@ impl Controls {
                             } else {
                                 widgets::icon_button(icon, "")
                             };
-                            if ui
+                            let response = ui
                                 .add_enabled(enabled, button)
                                 .on_hover_text(hint)
-                                .on_disabled_hover_text(label)
-                                .clicked()
-                            {
+                                .on_disabled_hover_text(format!("{label} · {disabled_reason}"));
+                            widgets::label_icon(&response, label);
+                            if response.clicked() {
                                 action = Some((mode, kind, None));
                             }
                         }
@@ -1097,18 +1110,18 @@ impl Controls {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().button_padding = egui::vec2(5., 5.);
-                        if ui
+                        let response = ui
                             .add(widgets::icon_button(icons::CLOSE, "").frame_when_inactive(false))
-                            .on_hover_text("收起面板")
-                            .clicked()
-                        {
+                            .on_hover_text("收起面板");
+                        widgets::label_icon(&response, "收起面板");
+                        if response.clicked() {
                             self.show = false;
                         }
-                        if ui
+                        let response = ui
                             .add(widgets::icon_button(icons::COPY, "").frame_when_inactive(false))
-                            .on_hover_text("复制日志")
-                            .clicked()
-                        {
+                            .on_hover_text("复制日志");
+                        widgets::label_icon(&response, "复制日志");
+                        if response.clicked() {
                             ui.ctx().copy_text(self.log.clone());
                         }
                     });

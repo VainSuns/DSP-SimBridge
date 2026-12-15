@@ -74,7 +74,7 @@ pub fn show(
     let (bounds, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
     let (files, content, divider) = split(ui, bounds, content_only);
     pane(ui, "preview-files", files, |ui| {
-        file_table(ui, project, state, preview, stale);
+        file_table(ui, project, state, preview, stale, report);
     });
     pane(ui, "preview-content", content, |ui| {
         detail(ui, project, state, preview, report);
@@ -208,6 +208,7 @@ fn file_table(
     state: &mut PageState,
     preview: &mut Preview,
     stale: bool,
+    report: Option<&CommitReport>,
 ) {
     let content_only = preview.is_content_only();
     let cleanup = preview.cleanup();
@@ -225,8 +226,20 @@ fn file_table(
         )));
         ui.label(RichText::new(format!("文件 · {count}")).font(theme::section_font()));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if stale {
-                ui.colored_label(theme::WARNING, "预览已失效");
+            if state.edited_since_preview {
+                ui.colored_label(theme::WARNING, "已编辑，请重新预览")
+                    .on_hover_text("当前显示的是编辑前的预览。");
+            } else if let Some(report) = report {
+                let operation = if cleanup { "清理" } else { "生成" };
+                let (color, status) = if report.success {
+                    (theme::MUTED, "完成")
+                } else {
+                    (theme::ERROR, "未完成")
+                };
+                ui.colored_label(color, format!("上次{operation}{status}"))
+                    .on_hover_text("显示上次执行时的预览。请重新预览以检查当前配置和文件。");
+            } else if stale {
+                ui.colored_label(theme::WARNING, "请重新预览");
             } else if pending > 0 {
                 ui.colored_label(theme::WARNING, format!("待确认 · {pending}"));
             } else if cleanup {
@@ -242,20 +255,8 @@ fn file_table(
     let minimum = [104., 68., if content_only { 0. } else { 92. }];
     let width =
         (ui.available_width() - ui.spacing().scroll.bar_width - 4.).max(minimum.iter().sum());
-    let [owner, action] = ui
-        .data(|data| data.get_temp::<[f32; 2]>(key))
-        .unwrap_or([96., 116.]);
-    let action_width = if content_only {
-        0.
-    } else {
-        action.clamp(minimum[2], width - minimum[0] - minimum[1])
-    };
-    let owner_width = owner.clamp(minimum[1], width - minimum[0] - action_width);
-    let widths = [
-        width - owner_width - action_width,
-        owner_width,
-        action_width,
-    ];
+    let action = if content_only { 0. } else { 116. };
+    let widths = super::columns::widths(ui, key, [width - 96. - action, 96., action], minimum);
     let titles: &[&str] = if content_only {
         &["路径", "归属"]
     } else {
@@ -396,7 +397,7 @@ fn detail(
 ) {
     if let Some(report) = report {
         ui.horizontal(|ui| {
-            if widgets::icon_tab(ui, !state.preview_result, icons::FILE_CODE, "文件内容").clicked()
+            if widgets::icon_tab(ui, !state.preview_result, icons::FILE_CODE, "候选内容").clicked()
             {
                 state.preview_result = false;
             }
@@ -424,11 +425,10 @@ fn detail(
             return;
         }
     }
-    let Some(file) = preview.files.get(
-        state
-            .preview_selected
-            .min(preview.files.len().saturating_sub(1)),
-    ) else {
+    let index = state
+        .preview_selected
+        .min(preview.files.len().saturating_sub(1));
+    let Some(file) = preview.files.get(index) else {
         return;
     };
     let (path, owner) = file_label(project, &file.candidate, preview.is_content_only());
@@ -444,7 +444,22 @@ fn detail(
         .truncate(),
     )
     .on_hover_text(file.candidate.path.display().to_string());
-    if !preview.is_content_only() && report.is_none() {
+    if let Some(report) = report {
+        // The report starts with one result per candidate in preview order.
+        if let Some(result) = report
+            .files
+            .get(index)
+            .filter(|r| r.path == file.candidate.path)
+        {
+            ui.colored_label(
+                outcome_color(&result.outcome),
+                format!("{} · 下方为执行前的候选内容", result.outcome.label()),
+            )
+            .on_hover_text("未从磁盘重新读取文件，实际内容可能不同。");
+        } else {
+            ui.weak("下方为执行前的候选内容，实际文件可能不同。");
+        }
+    } else if !preview.is_content_only() {
         let retained = preview.retained(&file.candidate.path);
         let action = if retained { Action::Keep } else { file.action };
         ui.horizontal(|ui| {
@@ -456,7 +471,7 @@ fn detail(
                 .on_hover_text(&file.note);
             }
         });
-        if action == Action::Keep && !file.choices.is_empty() && !retained {
+        if action == Action::Keep {
             ui.weak("下方为候选内容。保留时不会覆盖现有文件。");
         }
     }
@@ -482,6 +497,15 @@ fn preview_language(path: &Path) -> &str {
     }
 }
 
+fn outcome_color(outcome: &Outcome) -> egui::Color32 {
+    match outcome {
+        Outcome::Failed => theme::ERROR,
+        Outcome::NotAttempted => theme::WARNING,
+        Outcome::Skipped | Outcome::Kept => theme::MUTED,
+        _ => theme::ACCENT,
+    }
+}
+
 fn show_report(ui: &mut Ui, report: &CommitReport, cleanup: bool) {
     let operation = if cleanup { "清理" } else { "生成" };
     if report.success {
@@ -494,12 +518,7 @@ fn show_report(ui: &mut Ui, report: &CommitReport, cleanup: bool) {
         .show(ui, |ui| {
             for file in &report.files {
                 ui.horizontal(|ui| {
-                    let color = match file.outcome {
-                        Outcome::Failed => theme::ERROR,
-                        Outcome::NotAttempted => theme::WARNING,
-                        Outcome::Skipped | Outcome::Kept => theme::MUTED,
-                        _ => theme::ACCENT,
-                    };
+                    let color = outcome_color(&file.outcome);
                     ui.add_sized(
                         [64., theme::ROW_HEIGHT],
                         egui::Label::new(RichText::new(file.outcome.label()).color(color))

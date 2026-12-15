@@ -77,9 +77,14 @@ fn action(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> bool {
             egui::Button::new(icons::centered_glyph(icon, 16., color)),
         )
         .on_hover_text(label)
-        .on_disabled_hover_text(label);
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
+        .on_disabled_hover_text(if !enabled && icon == icons::ARROW_UP {
+            "已是第一个文件"
+        } else if !enabled && icon == icons::ARROW_DOWN {
+            "已是最后一个文件"
+        } else {
+            label
+        });
+    widgets::label_icon(&response, label);
     response.clicked()
 }
 
@@ -111,32 +116,67 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
             return;
         }
         egui::ScrollArea::horizontal().show(ui, |ui| {
-            let width = ui.available_width().max(if custom { 690. } else { 380. });
+            let key = ui.make_persistent_id(("custom-columns", custom));
+            let operations = if custom { 96. } else { 48. };
+            let minimum = [88., 100., 108., if custom { 120. } else { 0. }];
+            let width = ui
+                .available_width()
+                .max(minimum.iter().sum::<f32>() + operations);
             ui.set_width(width);
-            let (columns, titles) = if custom {
-                (
-                    table::Columns::new([
-                        width * 0.17,
-                        width * 0.37 - 96.,
-                        width * 0.20,
-                        width * 0.26,
-                        96.,
-                    ]),
-                    vec!["文件名", "源文件路径", "目标目录", "初始化函数", "操作"],
-                )
+            let defaults = if custom {
+                [
+                    width * 0.17,
+                    width * 0.37 - operations,
+                    width * 0.20,
+                    width * 0.26,
+                ]
             } else {
-                (
-                    table::Columns::new([width * 0.23, width * 0.50 - 48., width * 0.27, 48.]),
-                    vec!["文件名", "源文件路径", "目标目录", "操作"],
-                )
+                [width * 0.23, width * 0.50 - operations, width * 0.27, 0.]
             };
+            let widths = super::columns::widths(ui, key, defaults, minimum);
+            let titles: &[&str] = if custom {
+                &["文件名", "源文件路径", "目标目录", "初始化函数", "操作"]
+            } else {
+                &["文件名", "源文件路径", "目标目录", "操作"]
+            };
+            let columns = table::Columns::new(
+                widths
+                    .into_iter()
+                    .take(titles.len() - 1)
+                    .chain([operations]),
+            );
             let mut reorder = None;
             let mut remove = None;
             ui.spacing_mut().item_spacing.y = 0.;
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(width, theme::ROW_HEIGHT), egui::Sense::hover());
-            columns.header_left(ui, rect, titles.into_iter(), 0.);
-            for (index, file) in board.custom_files.iter_mut().enumerate() {
+            columns.header_left(ui, rect, titles.iter().copied(), 0.);
+            super::columns::resize(
+                ui,
+                key,
+                rect,
+                0.,
+                widths,
+                minimum,
+                &["文件名与路径", "路径与目标目录", "目标目录与初始化函数"][..titles.len() - 2],
+            );
+
+            // Reuse the page's vertical scroll area. Keep editors alive during focus changes.
+            let (start, end) = if state.focus_field == Some("custom_files")
+                || ui.memory(|m| m.focused().is_some())
+            {
+                (0, count)
+            } else {
+                let top = ui.cursor().top();
+                let clip = ui.clip_rect();
+                let start = ((clip.top() - top) / theme::ROW_HEIGHT).floor() as usize;
+                let end = ((clip.bottom() - top) / theme::ROW_HEIGHT).ceil() as usize;
+                (start.min(count), end.max(start).min(count))
+            };
+            ui.add_space(start as f32 * theme::ROW_HEIGHT);
+            ui.skip_ahead_auto_ids(start);
+            for (offset, file) in board.custom_files[start..end].iter_mut().enumerate() {
+                let index = start + offset;
                 ui.push_id((board.id, index), |ui| {
                     let row = table::selectable_row(ui, false);
                     let cells: Vec<_> = columns.cells(row.rect).collect();
@@ -219,6 +259,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                     });
                 });
             }
+            ui.add_space((count - end) as f32 * theme::ROW_HEIGHT);
             if let Some(index) = remove {
                 board.custom_files.remove(index);
                 out.edited = true;
