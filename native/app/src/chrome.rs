@@ -1,5 +1,6 @@
 //! Menus and the focused editor header for the PIL workspace.
 use crate::model::Selection;
+use crate::output::{Action, Preview};
 use egui::{Align, Layout, MenuBar, Panel, RichText, Ui};
 use simbridge_ui::{icons, theme, widgets};
 
@@ -26,12 +27,63 @@ pub enum Command {
     ResetDemo,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WriteTone {
+    Primary,
+    Warning,
+    Danger,
+}
+
+impl WriteTone {
+    pub fn for_action(action: Action, choices: &[Action]) -> Self {
+        match action {
+            Action::Remove => Self::Danger,
+            Action::Archive | Action::Replace => Self::Warning,
+            // Migration offers Keep only when the destination already exists.
+            Action::Migrate if choices.contains(&Action::Keep) => Self::Warning,
+            _ => Self::Primary,
+        }
+    }
+
+    pub fn for_preview(preview: &Preview) -> Self {
+        if preview.is_content_only() {
+            return Self::Primary;
+        }
+        let mut tone = Self::Primary;
+        for file in &preview.files {
+            let next = Self::for_action(file.action, &file.choices);
+            if next > tone && !preview.retained(&file.candidate.path) {
+                tone = next;
+                if tone == Self::Danger {
+                    break;
+                }
+            }
+        }
+        tone
+    }
+
+    pub fn button(self, icon: &str, label: &'static str) -> egui::Button<'static> {
+        match self {
+            Self::Primary => widgets::primary_button((icons::toolbar_glyph(icon), label)),
+            Self::Warning => widgets::warning_button((
+                icons::centered_glyph(icon, 16., Some(theme::WARNING)),
+                label,
+            )),
+            Self::Danger => widgets::danger_button((
+                icons::centered_glyph(icon, 16., Some(theme::ERROR)),
+                label,
+            )),
+        }
+    }
+}
+
 pub struct State {
     pub selected: Selection,
     pub has_preview: bool,
     pub generate_ready: bool,
     pub write_prepared: bool,
     pub cleanup: bool,
+    pub write_tone: WriteTone,
 }
 
 pub fn menu(
@@ -206,8 +258,12 @@ pub fn editor_heading(
                                 && ui
                                     .add_enabled(
                                         state.generate_ready,
-                                        widgets::primary_button((
-                                            icons::toolbar_glyph(icons::FILE_OUTPUT),
+                                        state.write_tone.button(
+                                            if state.cleanup {
+                                                icons::DELETE
+                                            } else {
+                                                icons::FILE_OUTPUT
+                                            },
                                             if state.cleanup {
                                                 "确认清理"
                                             } else if state.write_prepared {
@@ -215,7 +271,7 @@ pub fn editor_heading(
                                             } else {
                                                 "生成文件…"
                                             },
-                                        )),
+                                        ),
                                     )
                                     .clicked()
                             {

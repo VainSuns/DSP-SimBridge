@@ -33,12 +33,7 @@ impl SimBridgeApp {
                 }
             }
             Command::Delete => self.request(PageRequest::Delete(self.selected), ctx),
-            Command::About => {
-                self.dialog = Some(Dialog::information(
-                    format!("关于 {}", crate::APP_NAME),
-                    format!("{} V5\nPIL 项目配置与代码生成工具", crate::APP_NAME),
-                ))
-            }
+            Command::About => self.dialog = Some(Dialog::about()),
             Command::ResetDemo => {
                 self.transition(Transition::Loaded(demo::project(), None, false), ctx)
             }

@@ -38,7 +38,7 @@ impl SimBridgeApp {
             Ok(_) => self.work = Some(Work { result: receive }),
             Err(error) => {
                 self.pending = None;
-                self.dialog = Some(Dialog::information("无法执行操作", error.to_string()));
+                self.dialog = Some(Dialog::failure("无法执行操作", error.to_string()));
             }
         }
     }
@@ -156,7 +156,7 @@ impl SimBridgeApp {
             Ok(WorkResult::Cancelled) => self.pending = None,
             Err(error) => {
                 self.pending = None;
-                self.dialog = Some(Dialog::information("操作失败", error));
+                self.dialog = Some(Dialog::failure("操作失败", error));
             }
         }
     }

@@ -176,38 +176,60 @@ impl SimBridgeApp {
         let modal = egui::Modal::new(egui::Id::unique("project-file-confirm"))
             .frame(widgets::dialog_frame())
             .show(ctx, |ui| {
-                ui.set_width(380.);
-                match prompt {
-                    FilePrompt::Unsaved => {
-                        widgets::dialog_heading(ui, "保存当前修改？");
-                        ui.label("当前工程有未保存的修改。");
-                        widgets::dialog_actions(ui);
-                        widgets::dialog_buttons(ui, |ui| {
-                            if ui.button("取消").clicked() {
-                                choice = Some(0);
-                            }
-                            if ui.button("不保存").clicked() {
-                                choice = Some(1);
-                            }
-                            if ui.add(widgets::primary_button("保存")).clicked() {
-                                choice = Some(2);
-                            }
-                        });
+                let unsaved = matches!(prompt, FilePrompt::Unsaved);
+                let title = if unsaved {
+                    "保存当前修改？"
+                } else {
+                    "仍要保存工程配置？"
+                };
+                crate::dialogs::heading(ui, 400., icons::WARNING, theme::WARNING, title);
+                crate::dialogs::body(ui, |ui| {
+                    let name = self.session.project.name.trim();
+                    let name = if name.is_empty() {
+                        "未命名项目"
+                    } else {
+                        name
+                    };
+                    ui.add(
+                        egui::Label::new(RichText::new(name).font(theme::section_font())).wrap(),
+                    );
+                    if unsaved {
+                        ui.label("当前项目有未保存的修改。选择「不保存」将丢弃这些修改。");
+                    } else {
+                        let errors = self
+                            .issues
+                            .iter()
+                            .filter(|i| i.severity == Severity::Error)
+                            .count();
+                        ui.label(format!(
+                            "配置检查发现 {} 个错误、{} 个警告。",
+                            errors,
+                            self.issues.len() - errors
+                        ));
+                        ui.weak("可取消保存并在「配置问题」中定位。");
                     }
-                    FilePrompt::SaveDraft { .. } => {
-                        widgets::dialog_heading(ui, "保存工程配置");
-                        ui.label("项目存在配置问题。是否仍要保存？");
-                        widgets::dialog_actions(ui);
-                        widgets::dialog_buttons(ui, |ui| {
-                            if ui.button("取消").clicked() {
-                                choice = Some(0);
-                            }
-                            if ui.add(widgets::primary_button("保存")).clicked() {
-                                choice = Some(3);
-                            }
-                        });
+                });
+                widgets::dialog_buttons(ui, |ui| {
+                    let size = [80., theme::ROW_HEIGHT];
+                    if ui.add_sized(size, egui::Button::new("取消")).clicked() {
+                        choice = Some(0);
                     }
-                }
+                    if unsaved
+                        && ui
+                            .add_sized(size, widgets::danger_button("不保存"))
+                            .clicked()
+                    {
+                        choice = Some(1);
+                    }
+                    let save = if unsaved {
+                        widgets::primary_button("保存")
+                    } else {
+                        widgets::warning_button("仍然保存")
+                    };
+                    if ui.add_sized(size, save).clicked() {
+                        choice = Some(if unsaved { 2 } else { 3 });
+                    }
+                });
             });
         if modal.should_close() && choice.is_none() {
             choice = Some(0);

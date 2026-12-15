@@ -1,4 +1,7 @@
-use crate::output::{Action, Preview};
+use crate::{
+    chrome::WriteTone,
+    output::{Action, Preview},
+};
 use egui::{Context, Label, RichText, ScrollArea, Ui, Window};
 use simbridge_ui::{code_viewer, icons, theme, widgets};
 use std::{fs, path::Path};
@@ -150,7 +153,16 @@ pub(super) fn review(ctx: &Context, p: &mut Preview) -> Option<bool> {
                                     } else {
                                         action.label()
                                     };
-                                    ui.selectable_value(&mut f.action, action, label);
+                                    let text = match WriteTone::for_action(action, &f.choices) {
+                                        WriteTone::Warning => {
+                                            RichText::new(label).color(theme::WARNING)
+                                        }
+                                        WriteTone::Danger => {
+                                            RichText::new(label).color(theme::ERROR)
+                                        }
+                                        WriteTone::Primary => RichText::new(label),
+                                    };
+                                    ui.selectable_value(&mut f.action, action, text);
                                 }
                             });
                             egui::CollapsingHeader::new("查看差异（− 本地 / + 生成）")
@@ -172,7 +184,7 @@ pub(super) fn review(ctx: &Context, p: &mut Preview) -> Option<bool> {
                 if ui
                     .add_enabled(
                         ready,
-                        widgets::primary_button((icons::toolbar_glyph(icons::CHECK), "继续生成")),
+                        WriteTone::for_preview(p).button(icons::CHECK, "继续生成"),
                     )
                     .on_disabled_hover_text(if adopted {
                         "请先选择待确认文件的处理方式"

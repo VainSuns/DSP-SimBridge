@@ -68,6 +68,11 @@ impl SimBridgeApp {
             generate_ready: self.preview.is_some() && !self.preview_stale,
             write_prepared: self.preview.as_ref().is_some_and(|p| !p.is_content_only()),
             cleanup: self.preview.as_ref().is_some_and(|p| p.cleanup()),
+            write_tone: self
+                .preview
+                .as_ref()
+                .filter(|_| self.selected == Selection::Preview && !self.preview_stale)
+                .map_or(chrome::WriteTone::Primary, chrome::WriteTone::for_preview),
         }
     }
 

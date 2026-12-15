@@ -1,5 +1,6 @@
 use super::{PageState, fields};
 use crate::{
+    chrome::WriteTone,
     model::Project,
     output::{Action, Candidate, CommitReport, Outcome, Preview},
 };
@@ -186,15 +187,17 @@ fn pane(ui: &mut Ui, id: &'static str, bounds: Rect, body: impl FnOnce(&mut Ui))
     body(&mut child);
 }
 
-fn action_text(action: Action, archive: bool) -> RichText {
-    let label = if archive && action == Action::Replace {
+fn action_text(action: Action, choices: &[Action]) -> RichText {
+    let label = if !choices.is_empty() && action == Action::Replace {
         "归档并替换"
     } else {
         action.label()
     };
-    RichText::new(label).color(match action {
-        Action::Decide | Action::Archive | Action::Remove => theme::WARNING,
-        Action::Create | Action::Replace | Action::Migrate => theme::ACCENT,
+    RichText::new(label).color(match WriteTone::for_action(action, choices) {
+        WriteTone::Warning => theme::WARNING,
+        WriteTone::Danger => theme::ERROR,
+        _ if action == Action::Decide => theme::WARNING,
+        _ if matches!(action, Action::Create | Action::Migrate) => theme::ACCENT,
         _ => theme::MUTED,
     })
 }
@@ -338,12 +341,12 @@ fn file_table(
                         }
                         if let Some(cell) = cells.next() {
                             if retained {
-                                table::text_cell_left(ui, cell, action_text(Action::Keep, false))
+                                table::text_cell_left(ui, cell, action_text(Action::Keep, &[]))
                                     .on_hover_text("保留已删除板卡的输出目录");
                             } else if !file.choices.is_empty() && !stale {
                                 let action = table::editor(ui, cell, 2, |ui| {
                                     ComboBox::from_id_salt("file-action")
-                                        .selected_text(action_text(file.action, true))
+                                        .selected_text(action_text(file.action, &file.choices))
                                         .width(ui.available_width())
                                         .truncate()
                                         .show_ui(ui, |ui| {
@@ -351,7 +354,7 @@ fn file_table(
                                                 ui.selectable_value(
                                                     &mut file.action,
                                                     choice,
-                                                    action_text(choice, true),
+                                                    action_text(choice, &file.choices),
                                                 );
                                             }
                                         })
@@ -362,7 +365,7 @@ fn file_table(
                                     state.preview_result = false;
                                 }
                                 action.inner.on_hover_ui(|ui| {
-                                    ui.label(action_text(file.action, true));
+                                    ui.label(action_text(file.action, &file.choices));
                                     if !file.note.is_empty() {
                                         ui.label(&file.note);
                                     }
@@ -371,7 +374,7 @@ fn file_table(
                                 let response = table::text_cell_left(
                                     ui,
                                     cell,
-                                    action_text(file.action, !file.choices.is_empty()),
+                                    action_text(file.action, &file.choices),
                                 );
                                 if !file.note.is_empty() {
                                     response.on_hover_text(&file.note);
@@ -445,7 +448,7 @@ fn detail(
         let retained = preview.retained(&file.candidate.path);
         let action = if retained { Action::Keep } else { file.action };
         ui.horizontal(|ui| {
-            ui.label(action_text(action, !file.choices.is_empty()));
+            ui.label(action_text(action, &file.choices));
             if !retained && !file.note.is_empty() {
                 ui.add(
                     egui::Label::new(RichText::new(&file.note).color(theme::WARNING)).truncate(),

@@ -381,7 +381,10 @@ fn toolchain_panel(ui: &mut Ui, e: &mut Environment, owner: isize, status: &mut 
             *status = e.check().err().unwrap_or_else(|| "已通过检查".into());
         }
         if ui
-            .add(widgets::icon_button(icons::DELETE, "移除环境"))
+            .add(widgets::danger_button((
+                icons::centered_glyph(icons::DELETE, 16., Some(theme::ERROR)),
+                "移除环境",
+            )))
             .on_hover_text("仅移除本机配置，应用后生效")
             .clicked()
         {
@@ -625,8 +628,18 @@ impl Controls {
                             } else {
                                 label.to_owned()
                             };
+                            let button = if mode == Mode::Clean {
+                                egui::Button::new(icons::centered_glyph(
+                                    icon,
+                                    16.,
+                                    Some(theme::ERROR),
+                                ))
+                                .min_size(egui::Vec2::splat(theme::ROW_HEIGHT))
+                            } else {
+                                widgets::icon_button(icon, "")
+                            };
                             if ui
-                                .add_enabled(enabled, widgets::icon_button(icon, ""))
+                                .add_enabled(enabled, button)
                                 .on_hover_text(hint)
                                 .on_disabled_hover_text(label)
                                 .clicked()

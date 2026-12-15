@@ -5,28 +5,33 @@ use egui::{self, Stroke};
 pub const BUTTON_ICON_GAP: f32 = 8.;
 
 pub fn primary_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
+    action_button(label, TEXT, SELECTED, ACCENT)
+}
+
+pub fn danger_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
+    action_button(label, ERROR, egui::Color32::from_rgb(65, 35, 43), ERROR)
+}
+
+pub fn warning_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
+    action_button(label, WARNING, egui::Color32::from_rgb(61, 48, 28), WARNING)
+}
+
+fn action_button<'a>(
+    label: impl egui::IntoAtoms<'a>,
+    foreground: egui::Color32,
+    fill: egui::Color32,
+    border: egui::Color32,
+) -> egui::Button<'a> {
     let mut atoms = label.into_atoms();
     for atom in atoms.iter_mut() {
         if let egui::AtomKind::Text(text) = &mut atom.kind {
-            *text = text.clone().color(TEXT);
+            *text = text.clone().color(foreground);
         }
     }
     egui::Button::new(atoms)
         .gap(BUTTON_ICON_GAP)
-        .fill(SELECTED)
-        .stroke(Stroke::new(1., ACCENT.gamma_multiply(0.6)))
-}
-
-pub fn danger_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
-    let mut atoms = label.into_atoms();
-    for atom in atoms.iter_mut() {
-        if let egui::AtomKind::Text(text) = &mut atom.kind {
-            *text = text.clone().color(ERROR);
-        }
-    }
-    egui::Button::new(atoms)
-        .fill(egui::Color32::from_rgb(65, 35, 43))
-        .stroke(Stroke::new(1., ERROR.gamma_multiply(0.6)))
+        .fill(fill)
+        .stroke(Stroke::new(1., border.gamma_multiply(0.6)))
 }
 
 pub fn icon_button<'a>(icon: &str, label: &'a str) -> egui::Button<'a> {
@@ -39,7 +44,13 @@ pub fn icon_button<'a>(icon: &str, label: &'a str) -> egui::Button<'a> {
 }
 
 pub fn context_menu_button<'a>(icon: &str, label: &'a str) -> egui::Button<'a> {
-    egui::Button::new((icons::centered_glyph(icon, 16., None), label)).gap(10.)
+    let color = (icon == icons::DELETE).then_some(ERROR);
+    let text = if let Some(color) = color {
+        egui::RichText::new(label).color(color)
+    } else {
+        egui::RichText::new(label)
+    };
+    egui::Button::new((icons::centered_glyph(icon, 16., color), text)).gap(10.)
 }
 
 pub fn icon_menu(ui: &mut egui::Ui, icon: &str, label: &str, contents: impl FnOnce(&mut egui::Ui)) {

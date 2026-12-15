@@ -38,7 +38,12 @@ impl SimBridgeApp {
                     .collect();
                 (
                     EditIntent::Peripheral(id),
-                    Dialog::form("添加外设", "", empty(), choices),
+                    Dialog::form(
+                        "添加外设",
+                        format!("所属板卡「{}」", target.name),
+                        empty(),
+                        choices,
+                    ),
                 )
             }
             PageRequest::AddAlgorithm => (
@@ -86,20 +91,36 @@ impl SimBridgeApp {
                 }
                 (
                     EditIntent::Copy(id),
-                    Dialog::form("复制算法", "", fields, vec![]),
+                    Dialog::copy_algorithm(&algorithm.name, fields),
                 )
             }
-            PageRequest::Delete(selection) => (
-                EditIntent::Delete(selection),
-                Dialog::information("删除对象", "确定删除所选对象？已生成文件将保留。")
-                    .destructive(),
-            ),
+            PageRequest::Delete(selection) => {
+                let project = &self.session.project;
+                let (kind, name) = match selection {
+                    Selection::Target(id) => ("板卡", project.target(id).map(|t| t.name.as_str())),
+                    Selection::Peripheral { target, peripheral } => (
+                        "外设",
+                        project
+                            .peripheral(target, peripheral)
+                            .map(|p| p.name.as_str()),
+                    ),
+                    Selection::IoDevice(id) => {
+                        ("IoDevice", project.io_device(id).map(|d| d.name.as_str()))
+                    }
+                    Selection::Algorithm(id) => {
+                        ("算法", project.algorithm(id).map(|a| a.name.as_str()))
+                    }
+                    _ => ("对象", None),
+                };
+                (
+                    EditIntent::Delete(selection),
+                    Dialog::delete(kind, name.unwrap_or_default()),
+                )
+            }
             PageRequest::SelectIoDevice { algorithm, device } => {
                 match project_edit::bind_algorithm(&mut self.session.project, algorithm, device) {
                     Ok(()) => self.changed(),
-                    Err(error) => {
-                        self.dialog = Some(Dialog::information("无法更换通信设备", error))
-                    }
+                    Err(error) => self.dialog = Some(Dialog::failure("无法更换通信设备", error)),
                 }
                 return;
             }
@@ -117,9 +138,7 @@ impl SimBridgeApp {
                         peripheral,
                     ) {
                         Ok(()) => self.changed(),
-                        Err(error) => {
-                            self.dialog = Some(Dialog::information("无法更换外设", error))
-                        }
+                        Err(error) => self.dialog = Some(Dialog::failure("无法更换外设", error)),
                     }
                     return;
                 }

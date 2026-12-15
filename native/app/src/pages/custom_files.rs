@@ -70,10 +70,11 @@ fn init_selector(ui: &mut Ui, file: &mut CustomFile) -> bool {
 }
 
 fn action(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> bool {
+    let color = (icon == icons::DELETE).then_some(theme::ERROR);
     let response = ui
         .add_enabled(
             enabled,
-            egui::Button::new(icons::centered_glyph(icon, 16., None)),
+            egui::Button::new(icons::centered_glyph(icon, 16., color)),
         )
         .on_hover_text(label)
         .on_disabled_hover_text(label);
