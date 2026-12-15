@@ -2,7 +2,7 @@
 use crate::{icons, theme::*};
 use egui::{self, Stroke};
 
-const BUTTON_ICON_GAP: f32 = 8.;
+pub const BUTTON_ICON_GAP: f32 = 8.;
 
 pub fn primary_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
     let mut atoms = label.into_atoms();
@@ -69,6 +69,7 @@ pub fn navigation_branch_header(
     contents: impl FnOnce(&mut egui::Ui) -> bool,
 ) -> egui::Response {
     ui.horizontal(|ui| {
+        let background = ui.painter().add(egui::Shape::Noop);
         let arrow = state.show_toggle_button(ui, |ui, openness, response| {
             let color = if response.hovered() || response.has_focus() {
                 TEXT
@@ -77,14 +78,20 @@ pub fn navigation_branch_header(
             };
             let rotation = egui::emath::Rot2::from_angle(openness * std::f32::consts::FRAC_PI_2);
             let points = [
-                egui::vec2(-1.5, -3.5),
+                egui::vec2(-2., -4.),
                 egui::vec2(2., 0.),
-                egui::vec2(-1.5, 3.5),
+                egui::vec2(-2., 4.),
             ]
             .map(|point| response.rect.center() + rotation * point);
             ui.painter()
-                .add(egui::Shape::line(points.to_vec(), Stroke::new(1.35, color)));
+                .add(egui::Shape::line(points.to_vec(), Stroke::new(1.5, color)));
         });
+        if arrow.hovered() || arrow.has_focus() {
+            ui.painter().set(
+                background,
+                egui::Shape::rect_filled(arrow.rect, 3., SURFACE),
+            );
+        }
         if contents(ui) {
             state.toggle(ui);
         }
@@ -106,7 +113,10 @@ pub fn navigation_row<'a>(
     label: impl egui::IntoAtoms<'a>,
 ) -> egui::Response {
     let mut label = label.into_atoms();
-    label.push_right(egui::Atom::grow());
+    // A flexible name already fills the space before trailing status icons.
+    if !label.iter().any(|atom| atom.grow) {
+        label.push_right(egui::Atom::grow());
+    }
     let mut button = egui::Button::selectable(selected, label)
         .gap(BUTTON_ICON_GAP)
         .frame_when_inactive(selected)

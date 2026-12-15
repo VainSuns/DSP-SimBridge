@@ -1,6 +1,6 @@
 //! Four independent UI modules; references never determine tree position.
 use crate::model::{Id, Issue, PeripheralSettings, Project, Selection, Severity};
-use egui::{IntoAtoms, RichText, Ui, collapsing_header::CollapsingState};
+use egui::{AtomExt, IntoAtoms, RichText, Ui, collapsing_header::CollapsingState};
 use simbridge_ui::{icons, theme, widgets};
 
 #[derive(Clone, Copy)]
@@ -49,16 +49,19 @@ pub fn show(
     selection: &mut Selection,
 ) -> Option<Action> {
     ui.spacing_mut().item_spacing.y = 0.;
+    let visuals = &mut ui.visuals_mut().widgets;
+    visuals.inactive.bg_stroke = egui::Stroke::NONE;
+    visuals.hovered.bg_stroke = egui::Stroke::NONE;
+    visuals.active.bg_stroke = egui::Stroke::NONE;
     let header = egui::Frame::NONE
         .fill(theme::PANEL)
-        .inner_margin(egui::Margin::symmetric(8, 4))
+        .inner_margin(egui::Margin::symmetric(6, 6))
         .show(ui, |ui| {
-            ui.spacing_mut().interact_size.y = 30.;
-            ui.style_mut()
-                .text_styles
-                .insert(egui::TextStyle::Button, theme::section_font());
+            ui.spacing_mut().interact_size.y = 32.;
+            ui.spacing_mut().button_padding = egui::vec2(8., 0.);
             if node_row(
                 ui,
+                Selection::Project,
                 *selection == Selection::Project,
                 &project.name,
                 "",
@@ -77,7 +80,7 @@ pub fn show(
         egui::Stroke::new(1., theme::DIVIDER),
     );
     egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(8, 6))
+        .inner_margin(egui::Margin::symmetric(6, 6))
         .show(ui, |ui| project_tree(ui, project, issues, selection))
         .inner
 }
@@ -95,17 +98,21 @@ fn project_tree(
         data.insert_temp(selection_id, *selection);
         (previous != Some(*selection)).then_some(*selection)
     });
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.floating_allocated_width = scroll.bar_width;
     egui::ScrollArea::vertical()
         .id_salt("project-navigation")
         .show(ui, |ui| {
             let spacing = ui.spacing_mut();
             spacing.item_spacing = egui::Vec2::ZERO;
-            spacing.interact_size.y = 25.;
-            spacing.button_padding = egui::vec2(5., 0.);
-            spacing.indent = 18.;
+            spacing.interact_size.y = theme::ROW_HEIGHT;
+            spacing.button_padding = egui::vec2(6., 0.);
+            spacing.indent = 16.;
             spacing.icon_width = spacing.interact_size.y;
+            spacing.indent_ends_with_horizontal_line = false;
+            ui.visuals_mut().indent_has_left_vline = true;
             ui.visuals_mut().widgets.noninteractive.bg_stroke =
-                egui::Stroke::new(1., theme::DIVIDER);
+                egui::Stroke::new(1., theme::DIVIDER.gamma_multiply(0.55));
             group(
                 ui,
                 Group::Target,
@@ -337,23 +344,25 @@ fn group(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some((add, tooltip)) = add {
                 let response = ui.add_sized(
-                    [24., ui.spacing().interact_size.y],
+                    [theme::ROW_HEIGHT; 2],
                     egui::Button::new(icons::centered_glyph(icons::ADD, 16., None))
                         .frame_when_inactive(false),
                 );
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), tooltip)
                 });
-                if response.on_hover_text(tooltip).clicked() {
+                if response
+                    .on_hover_text(tooltip)
+                    .on_disabled_hover_text(tooltip)
+                    .clicked()
+                {
                     *action = Some(add);
                 }
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.style_mut()
-                    .text_styles
-                    .insert(egui::TextStyle::Button, theme::section_font());
-                let response =
-                    widgets::navigation_row(ui, false, node_label(label, "", icon, severity));
+                let title = RichText::new(label).font(theme::section_font());
+                let content = node_label(title, "", icon, theme::TEXT, severity);
+                let response = widgets::navigation_row(ui, false, content);
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label)
                 });
@@ -379,6 +388,7 @@ fn object_row(
     ui.push_id(format!("{node:?}"), |ui| {
         let mut response = node_row(
             ui,
+            node,
             *selection == node,
             name,
             detail,
@@ -398,13 +408,30 @@ fn object_row(
 
 fn node_row(
     ui: &mut Ui,
+    node: Selection,
     selected: bool,
     name: &str,
     detail: &str,
     icon: &str,
     severity: Option<Severity>,
 ) -> egui::Response {
-    let response = widgets::navigation_row(ui, selected, node_label(name, detail, icon, severity));
+    let title = if node == Selection::Project {
+        RichText::new(name).font(theme::heading_font())
+    } else {
+        RichText::new(name)
+    };
+    let tint = if selected {
+        theme::ACCENT
+    } else {
+        theme::MUTED
+    };
+    let mut content = node_label(title, detail, icon, tint, severity);
+    if !matches!(node, Selection::Project | Selection::Target(_)) {
+        // A leaf has no toggle, but its icon should line up with a sibling branch.
+        let spacer = egui::vec2(ui.spacing().indent - widgets::BUTTON_ICON_GAP, 0.);
+        content.push_left(egui::Atom::default().atom_size(spacer));
+    }
+    let response = widgets::navigation_row(ui, selected, content);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), selected, name)
     });
@@ -415,13 +442,18 @@ fn node_row(
     })
 }
 
-fn node_label<'a>(
-    name: &'a str,
-    detail: &'a str,
+fn node_label(
+    title: RichText,
+    detail: &str,
     icon: &str,
+    tint: egui::Color32,
     severity: Option<Severity>,
-) -> egui::Atoms<'a> {
-    let mut label = (icons::centered_glyph(icon, 16., Some(theme::MUTED)), name).into_atoms();
+) -> egui::Atoms<'static> {
+    let name = title
+        .atom_grow(true)
+        .atom_shrink(true)
+        .atom_align(egui::Align2::LEFT_CENTER);
+    let mut label = (icons::centered_glyph(icon, 16., Some(tint)), name).into_atoms();
     if !detail.is_empty() {
         label.push_right(RichText::new(detail).size(11.).color(theme::MUTED));
     }
@@ -430,7 +462,7 @@ fn node_label<'a>(
             Severity::Warning => (icons::WARNING, theme::WARNING),
             Severity::Error => (icons::ERROR, theme::ERROR),
         };
-        label.push_right(icons::centered_glyph(icon, 12., Some(color)));
+        label.push_right(icons::centered_glyph(icon, 14., Some(color)));
     }
     label
 }
