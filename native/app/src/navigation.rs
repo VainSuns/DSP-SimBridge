@@ -338,7 +338,7 @@ fn group(
             if let Some((add, tooltip)) = add {
                 let response = ui.add_sized(
                     [24., ui.spacing().interact_size.y],
-                    egui::Button::new(icons::centered_glyph(icons::ADD, 13., None))
+                    egui::Button::new(icons::centered_glyph(icons::ADD, 16., None))
                         .frame_when_inactive(false),
                 );
                 response.widget_info(|| {
@@ -421,7 +421,7 @@ fn node_label<'a>(
     icon: &str,
     severity: Option<Severity>,
 ) -> egui::Atoms<'a> {
-    let mut label = (icons::centered_glyph(icon, 15., Some(theme::MUTED)), name).into_atoms();
+    let mut label = (icons::centered_glyph(icon, 16., Some(theme::MUTED)), name).into_atoms();
     if !detail.is_empty() {
         label.push_right(RichText::new(detail).size(11.).color(theme::MUTED));
     }

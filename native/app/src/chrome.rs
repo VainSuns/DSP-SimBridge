@@ -34,13 +34,19 @@ pub struct State {
     pub cleanup: bool,
 }
 
-pub fn menu(ui: &mut Ui, blocked: bool, toolbar: impl FnOnce(&mut Ui)) -> Option<Command> {
+pub fn menu(
+    ui: &mut Ui,
+    blocked: bool,
+    build_and_view: impl FnOnce(&mut Ui) -> Option<Command>,
+) -> Option<Command> {
     let mut command = None;
     Panel::top("menu-bar")
         .resizable(false)
         .frame(widgets::menu_bar_frame())
         .show(ui, |ui| {
             MenuBar::new().ui(ui, |ui| {
+                ui.spacing_mut().button_padding.x = 8.;
+                ui.spacing_mut().item_spacing.x = 2.;
                 ui.add_enabled_ui(!blocked, |ui| {
                     ui.menu_button("文件", |ui| {
                         widgets::context_menu_style(ui);
@@ -83,13 +89,15 @@ pub fn menu(ui: &mut Ui, blocked: bool, toolbar: impl FnOnce(&mut Ui)) -> Option
                             (icons::CHECK, "检查配置", Command::Validate),
                             (icons::FILE_SEARCH, "生成预览", Command::Preview),
                             (icons::DELETE, "清理过期文件…", Command::Cleanup),
-                            (icons::MESSAGES, "配置问题", Command::Messages),
                         ] {
                             if menu_item(ui, icon, label) {
                                 command = Some(action);
                             }
                         }
                     });
+                });
+                command = build_and_view(ui).or(command);
+                ui.add_enabled_ui(!blocked, |ui| {
                     ui.menu_button("帮助", |ui| {
                         widgets::context_menu_style(ui);
                         if menu_item(ui, icons::INFO, &format!("关于 {}", crate::APP_NAME)) {
@@ -101,10 +109,41 @@ pub fn menu(ui: &mut Ui, blocked: bool, toolbar: impl FnOnce(&mut Ui)) -> Option
                         }
                     });
                 });
-                toolbar(ui);
             });
         });
     command
+}
+
+pub fn view_menu(
+    ui: &mut Ui,
+    output: &mut bool,
+    mut messages: bool,
+    blocked: bool,
+) -> Option<Command> {
+    let mut command = None;
+    ui.menu_button("视图", |ui| {
+        widgets::context_menu_style(ui);
+        view_toggle(ui, true, output, "构建输出");
+        if view_toggle(ui, !blocked, &mut messages, "配置问题") {
+            command = Some(Command::Messages);
+        }
+    });
+    command
+}
+
+fn view_toggle(ui: &mut Ui, enabled: bool, open: &mut bool, label: &str) -> bool {
+    let background = ui.painter().add(egui::Shape::Noop);
+    let row = ui.add_enabled(enabled, egui::Checkbox::new(open, label));
+    if row.hovered() || row.has_focus() {
+        ui.painter().set(
+            background,
+            egui::Shape::rect_filled(row.rect, 4., theme::SURFACE),
+        );
+    }
+    if row.changed() {
+        ui.close();
+    }
+    row.changed()
 }
 
 pub fn editor_heading(
@@ -131,14 +170,11 @@ pub fn editor_heading(
                             | Selection::Algorithm(_)
                     );
                     if deletable {
-                        ui.menu_button("···", |ui| {
-                            widgets::context_menu_style(ui);
+                        widgets::icon_menu(ui, icons::ELLIPSIS, "更多操作", |ui| {
                             if menu_item(ui, icons::DELETE, "删除…") {
                                 command = Some(Command::Delete);
                             }
-                        })
-                        .response
-                        .on_hover_text("更多操作");
+                        });
                     }
                     match state.selected {
                         Selection::Algorithm(_) => {

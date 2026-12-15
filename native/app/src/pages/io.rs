@@ -57,6 +57,7 @@ pub fn show(
                     egui::Button::new(icons::toolbar_glyph(icons::ARROW_DOWN)),
                 )
                 .on_hover_text("下移所选变量")
+                .on_disabled_hover_text("下移所选变量")
                 .clicked()
             {
                 move_by = 1;
@@ -67,6 +68,7 @@ pub fn show(
                     egui::Button::new(icons::toolbar_glyph(icons::ARROW_UP)),
                 )
                 .on_hover_text("上移所选变量")
+                .on_disabled_hover_text("上移所选变量")
                 .clicked()
             {
                 move_by = -1;

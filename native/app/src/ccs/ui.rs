@@ -179,7 +179,7 @@ pub struct Controls {
     rx: Option<Receiver<Event>>,
     stop: Arc<AtomicBool>,
     review: Option<Review>,
-    show: bool,
+    pub(crate) show: bool,
     tab: usize,
     log: String,
     active: PathBuf,
@@ -242,6 +242,14 @@ fn diagnostic(base: &Path, s: &str) -> Option<(PathBuf, usize)> {
     let line = rest.split(':').next()?.parse().ok()?;
     Some((base.join(file), line))
 }
+fn build_icon(choice: Choice) -> &'static str {
+    match choice {
+        Choice::All => icons::HAMMER,
+        Choice::Dsp => icons::CPU,
+        Choice::Mex => icons::BRACES,
+    }
+}
+
 fn current(p: &Project, s: Selection) -> Option<Id> {
     match s {
         Selection::Target(id) | Selection::Peripheral { target: id, .. } => Some(id),
@@ -419,83 +427,127 @@ impl Controls {
         let mut changed = false;
         self.out = matlab::directory(file, p);
         let busy = self.busy();
-        let compact = ui.available_width() < 620.;
-        let width = if compact { 440. } else { 484. };
-        ui.add_space((ui.available_width() - width).max(0.));
-        ui.add_enabled_ui(!blocked && !busy, |ui| {
-            let id = current(p, s);
-            ComboBox::from_id_salt("targets")
-                .width(112.)
-                .truncate()
-                .selected_text(match self.scope {
-                    1 => id
-                        .map(|id| format!("当前目标 {id}"))
-                        .unwrap_or("未选择目标".into()),
-                    2 => format!("已选 {} 项", self.selected.len()),
-                    _ => "全部目标".into(),
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.scope, 0, "全部目标");
-                    ui.selectable_value(&mut self.scope, 1, "当前目标");
-                    ui.separator();
-                    for t in &p.targets {
-                        let mut on = self.selected.contains(&t.id);
-                        if ui
-                            .checkbox(&mut on, format!("{} · {}", t.id, t.name))
-                            .changed()
-                        {
-                            self.scope = 2;
-                            if on {
-                                self.selected.insert(t.id);
+        let id = current(p, s);
+        let choice = self.defaults.choice;
+        // The toolbar and menu share commands, but group them in different orders.
+        let generate = [
+            ("生成工程", icons::FILE_CODE, Mode::Generate, Choice::Dsp),
+            (
+                "生成并全部构建",
+                icons::FILE_OUTPUT,
+                Mode::Both,
+                Choice::All,
+            ),
+        ];
+        let compile = [Choice::All, Choice::Dsp, Choice::Mex]
+            .map(|kind| (kind.label(), build_icon(kind), Mode::Build, kind));
+        let maintain = [
+            ("重新构建", icons::REFRESH, Mode::Rebuild, choice),
+            ("清理构建产物", icons::DELETE, Mode::Clean, choice),
+        ];
+        let (ids, enabled, mut action) = egui::Aligned::new(egui::Align2::RIGHT_CENTER)
+            .show(ui, |ui| {
+                let compact = ui.available_width() < 620.;
+                ui.spacing_mut().item_spacing.x = if compact { 4. } else { 6. };
+                ui.spacing_mut().button_padding.x = if compact { 5. } else { 8. };
+                let controls = ui.add_enabled_ui(!blocked && !busy, |ui| {
+                    ComboBox::from_id_salt("targets")
+                        .width(112.)
+                        .truncate()
+                        .selected_text(match self.scope {
+                            1 => id
+                                .map(|id| format!("当前目标 {id}"))
+                                .unwrap_or("未选择目标".into()),
+                            2 => format!("已选 {} 项", self.selected.len()),
+                            _ => "全部目标".into(),
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.scope, 0, "全部目标");
+                            ui.selectable_value(&mut self.scope, 1, "当前目标");
+                            ui.separator();
+                            for t in &p.targets {
+                                let mut on = self.selected.contains(&t.id);
+                                if ui
+                                    .checkbox(&mut on, format!("{} · {}", t.id, t.name))
+                                    .changed()
+                                {
+                                    self.scope = 2;
+                                    if on {
+                                        self.selected.insert(t.id);
+                                    } else {
+                                        self.selected.remove(&t.id);
+                                    }
+                                }
+                            }
+                        });
+                    let ids = p
+                        .targets
+                        .iter()
+                        .filter(|t| match self.scope {
+                            1 => id == Some(t.id),
+                            2 => self.selected.contains(&t.id),
+                            _ => true,
+                        })
+                        .map(|t| t.id)
+                        .collect::<Vec<_>>();
+                    ComboBox::from_id_salt("configuration")
+                        .width(80.)
+                        .selected_text(if self.release { "Release" } else { "Debug" })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.release, false, "Debug");
+                            ui.selectable_value(&mut self.release, true, "Release");
+                        });
+                    let enabled = !ids.is_empty() && self.edit.is_none();
+                    let mut action = None;
+                    ui.spacing_mut().button_padding.x = 5.;
+                    ui.spacing_mut().item_spacing.x = if compact { 2. } else { 4. };
+                    for group in [&generate[..], &compile[..], &maintain[..]] {
+                        ui.add(egui::Separator::default().shrink(5.));
+                        for &(label, icon, mode, kind) in group {
+                            let hint = if matches!(mode, Mode::Rebuild | Mode::Clean) {
+                                let scope = match kind {
+                                    Choice::All => "DSP 和 S-Function",
+                                    Choice::Dsp => "DSP",
+                                    Choice::Mex => "S-Function",
+                                };
+                                format!("{label} · {scope}")
                             } else {
-                                self.selected.remove(&t.id);
+                                label.to_owned()
+                            };
+                            if ui
+                                .add_enabled(enabled, widgets::icon_button(icon, ""))
+                                .on_hover_text(hint)
+                                .on_disabled_hover_text(label)
+                                .clicked()
+                            {
+                                action = Some((mode, kind, None));
                             }
                         }
                     }
+                    (ids, enabled, action)
                 });
-            let ids = p
-                .targets
-                .iter()
-                .filter(|t| match self.scope {
-                    1 => id == Some(t.id),
-                    2 => self.selected.contains(&t.id),
-                    _ => true,
-                })
-                .map(|t| t.id)
-                .collect::<Vec<_>>();
-            ComboBox::from_id_salt("configuration")
-                .width(80.)
-                .selected_text(if self.release { "Release" } else { "Debug" })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.release, false, "Debug");
-                    ui.selectable_value(&mut self.release, true, "Release");
-                });
-            let enabled = !ids.is_empty() && self.edit.is_none();
-            let mut action = None;
-            let choice = self.defaults.choice;
-            if ui
-                .add_enabled(
-                    enabled,
-                    widgets::primary_button((
-                        icons::toolbar_glyph(icons::FILE_OUTPUT),
-                        choice.label(),
-                    )),
-                )
-                .clicked()
-            {
-                action = Some((Mode::Build, choice, None))
-            }
-            ui.menu_button("构建", |ui| {
-                widgets::context_menu_style(ui);
-                for kind in [Choice::All, Choice::Dsp, Choice::Mex] {
+                if busy {
+                    ui.add(egui::Separator::default().shrink(5.));
+                    ui.add(egui::Spinner::new().size(16.));
                     if ui
-                        .add_enabled(
-                            enabled,
-                            widgets::context_menu_button(icons::CPU, kind.label()),
-                        )
+                        .add(widgets::icon_button(icons::CIRCLE_STOP, "停止"))
                         .clicked()
                     {
-                        action = Some((Mode::Build, kind, None));
+                        self.stop.store(true, Ordering::Relaxed)
+                    }
+                }
+                controls.inner
+            })
+            .inner;
+        ui.add_enabled_ui(!blocked && !busy, |ui| {
+            ui.menu_button("构建", |ui| {
+                widgets::context_menu_style(ui);
+                for (label, icon, mode, kind) in compile {
+                    if ui
+                        .add_enabled(enabled, widgets::context_menu_button(icon, label))
+                        .clicked()
+                    {
+                        action = Some((mode, kind, None));
                         ui.close();
                     }
                 }
@@ -503,7 +555,7 @@ impl Controls {
                     && ui
                         .add_enabled(
                             id.is_some(),
-                            widgets::context_menu_button(icons::CPU, "编译当前 S-Function"),
+                            widgets::context_menu_button(icons::FUNCTION, "编译当前 S-Function"),
                         )
                         .clicked()
                 {
@@ -511,26 +563,19 @@ impl Controls {
                     ui.close();
                 }
                 ui.separator();
-                for (label, icon, mode) in [
-                    ("生成工程", icons::FILE_CODE, Mode::Generate),
-                    ("生成并全部构建", icons::FILE_OUTPUT, Mode::Both),
-                    ("重新构建", icons::REFRESH, Mode::Rebuild),
-                    ("清理构建产物", icons::DELETE, Mode::Clean),
-                    ("重建 CCS 工作空间", icons::FOLDER, Mode::Reset),
-                ] {
+                let reset = (
+                    "重建 CCS 工作空间",
+                    icons::FOLDER_SYNC,
+                    Mode::Reset,
+                    Choice::Dsp,
+                );
+                for (label, icon, mode, kind) in generate.into_iter().chain(maintain).chain([reset])
+                {
                     if ui
                         .add_enabled(enabled, widgets::context_menu_button(icon, label))
                         .clicked()
                     {
-                        action = Some((
-                            mode,
-                            match mode {
-                                Mode::Reset | Mode::Generate => Choice::Dsp,
-                                Mode::Both => Choice::All,
-                                _ => choice,
-                            },
-                            None,
-                        ));
+                        action = Some((mode, kind, None));
                         ui.close();
                     }
                 }
@@ -597,31 +642,6 @@ impl Controls {
                 );
             }
         });
-        if busy {
-            ui.spinner();
-            if ui.button("停止").clicked() {
-                self.stop.store(true, Ordering::Relaxed)
-            }
-        } else if ui
-            .add_enabled(
-                !blocked,
-                widgets::icon_button(icons::SETTINGS, if compact { "" } else { "设置" }),
-            )
-            .on_hover_text("构建设置 · CCS 与 MATLAB")
-            .clicked()
-        {
-            self.open_settings(p);
-        }
-        if ui
-            .add(
-                widgets::icon_button(icons::MESSAGES, if compact { "" } else { "输出" })
-                    .selected(self.show),
-            )
-            .on_hover_text("构建输出")
-            .clicked()
-        {
-            self.show = !self.show;
-        }
         changed
     }
     fn open_settings(&mut self, p: &Project) {

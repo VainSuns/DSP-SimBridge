@@ -2,6 +2,8 @@
 use crate::{icons, theme::*};
 use egui::{self, Stroke};
 
+const BUTTON_ICON_GAP: f32 = 8.;
+
 pub fn primary_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
     let mut atoms = label.into_atoms();
     for atom in atoms.iter_mut() {
@@ -10,6 +12,7 @@ pub fn primary_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
         }
     }
     egui::Button::new(atoms)
+        .gap(BUTTON_ICON_GAP)
         .fill(SELECTED)
         .stroke(Stroke::new(1., ACCENT.gamma_multiply(0.6)))
 }
@@ -27,11 +30,26 @@ pub fn danger_button<'a>(label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
 }
 
 pub fn icon_button<'a>(icon: &str, label: &'a str) -> egui::Button<'a> {
-    egui::Button::new((icons::toolbar_glyph(icon), label)).gap(6.)
+    let glyph = icons::toolbar_glyph(icon);
+    if label.is_empty() {
+        egui::Button::new(glyph).min_size(egui::Vec2::splat(ROW_HEIGHT))
+    } else {
+        egui::Button::new((glyph, label)).gap(BUTTON_ICON_GAP)
+    }
 }
 
 pub fn context_menu_button<'a>(icon: &str, label: &'a str) -> egui::Button<'a> {
     egui::Button::new((icons::centered_glyph(icon, 16., None), label)).gap(10.)
+}
+
+pub fn icon_menu(ui: &mut egui::Ui, icon: &str, label: &str, contents: impl FnOnce(&mut egui::Ui)) {
+    ui.menu_button(icons::centered_glyph(icon, 16., None), |ui| {
+        context_menu_style(ui);
+        contents(ui);
+    })
+    .response
+    .on_hover_text(label)
+    .on_disabled_hover_text(label);
 }
 
 pub fn editor_frame() -> egui::Frame {
@@ -90,7 +108,7 @@ pub fn navigation_row<'a>(
     let mut label = label.into_atoms();
     label.push_right(egui::Atom::grow());
     let mut button = egui::Button::selectable(selected, label)
-        .gap(7.)
+        .gap(BUTTON_ICON_GAP)
         .frame_when_inactive(selected)
         .corner_radius(3)
         .truncate();
@@ -205,9 +223,13 @@ pub fn dialog_buttons<R>(
 }
 
 pub fn context_menu_style(ui: &mut egui::Ui) {
-    ui.set_width(180.);
+    // Seed only the sizing pass. The popup then justifies every button to the
+    // widest measured row, including its shortcut, before painting and hit testing.
+    if ui.is_sizing_pass() {
+        ui.set_width(112.);
+    }
     let spacing = ui.spacing_mut();
-    spacing.interact_size.y = 32.;
+    spacing.interact_size.y = 30.;
     spacing.button_padding = egui::vec2(10., 0.);
     spacing.icon_width = 16.;
     spacing.icon_width_inner = 10.;

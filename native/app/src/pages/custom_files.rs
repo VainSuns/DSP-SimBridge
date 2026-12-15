@@ -54,8 +54,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                         );
                         fields::focus(&edit, "custom_files", state);
                         out.edited |= edit.changed();
-                        ui.menu_button("▾", |ui| {
-                            widgets::context_menu_style(ui);
+                        widgets::icon_menu(ui, icons::CHEVRON_DOWN, "选择目标目录", |ui| {
                             for dir in ["custom", "platform", "project", "."]
                                 .into_iter()
                                 .chain((board.kind == TargetKind::C6655).then_some("board"))
@@ -79,6 +78,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                 let delete = table::editor(ui, cells[3], 3, |ui| {
                     ui.button(icons::toolbar_glyph(icons::DELETE))
                         .on_hover_text("移除文件")
+                        .on_disabled_hover_text("移除文件")
                 })
                 .inner;
                 if delete.clicked() {

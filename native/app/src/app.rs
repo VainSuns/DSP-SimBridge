@@ -131,21 +131,19 @@ impl eframe::App for SimBridgeApp {
         let building = self.ccs.busy();
         self.ccs.poll(ui.ctx());
         let mut changed = false;
-        let command = chrome::menu(
-            ui,
-            locked || self.ccs.busy() || self.ccs.settings_open(),
-            |ui| {
-                let file = self.session.path().map(|p| p.to_owned());
-                changed = self.ccs.toolbar(
-                    ui,
-                    &mut self.session.project,
-                    self.selected,
-                    self.owner,
-                    locked,
-                    file.as_deref(),
-                );
-            },
-        );
+        let menu_blocked = locked || self.ccs.busy() || self.ccs.settings_open();
+        let command = chrome::menu(ui, menu_blocked, |ui| {
+            let file = self.session.path().map(|p| p.to_owned());
+            changed = self.ccs.toolbar(
+                ui,
+                &mut self.session.project,
+                self.selected,
+                self.owner,
+                locked,
+                file.as_deref(),
+            );
+            chrome::view_menu(ui, &mut self.ccs.show, self.messages.open, menu_blocked)
+        });
         if changed {
             self.changed();
         }
