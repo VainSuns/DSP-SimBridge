@@ -3,6 +3,16 @@ use crate::model::{Variable, VariableType};
 use egui::{ComboBox, Ui};
 use simbridge_ui::{icons, table, theme, widgets};
 
+fn move_button(ui: &mut Ui, enabled: bool, icon: &str, label: &str) -> bool {
+    let response = ui
+        .add_enabled(enabled, widgets::icon_button(icon, ""))
+        .on_hover_text(label)
+        .on_disabled_hover_text(label);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
+    response.clicked()
+}
+
 pub fn show(
     ui: &mut Ui,
     inputs: &mut Vec<Variable>,
@@ -34,13 +44,18 @@ pub fn show(
             } else {
                 (inputs.len(), state.input_selected)
             };
-            ui.menu_button("更多", |ui| {
+            ui.menu_button((icons::toolbar_glyph(icons::ELLIPSIS), "更多"), |ui| {
                 widgets::context_menu_style(ui);
                 if ui
                     .add_enabled(
                         count > 1 && selected.is_some_and(|index| index < count),
                         widgets::context_menu_button(icons::DELETE, "删除变量"),
                     )
+                    .on_disabled_hover_text(if count <= 1 {
+                        "至少保留一个变量"
+                    } else {
+                        "请先选择变量"
+                    })
                     .clicked()
                 {
                     remove = true;
@@ -50,32 +65,25 @@ pub fn show(
             add = ui
                 .add(widgets::icon_button(icons::ADD, "添加变量"))
                 .clicked();
-            ui.add_space(4.);
-            if ui
-                .add_enabled(
-                    selected.is_some_and(|index| index < count && index + 1 < count),
-                    egui::Button::new(icons::toolbar_glyph(icons::ARROW_DOWN)),
-                )
-                .on_hover_text("下移所选变量")
-                .on_disabled_hover_text("下移所选变量")
-                .clicked()
-            {
+            ui.add_space(theme::GROUP_GAP);
+            if move_button(
+                ui,
+                selected.is_some_and(|index| index < count && index + 1 < count),
+                icons::ARROW_DOWN,
+                "下移所选变量",
+            ) {
                 move_by = 1;
             }
-            if ui
-                .add_enabled(
-                    selected.is_some_and(|index| index > 0 && index < count),
-                    egui::Button::new(icons::toolbar_glyph(icons::ARROW_UP)),
-                )
-                .on_hover_text("上移所选变量")
-                .on_disabled_hover_text("上移所选变量")
-                .clicked()
-            {
+            if move_button(
+                ui,
+                selected.is_some_and(|index| index > 0 && index < count),
+                icons::ARROW_UP,
+                "上移所选变量",
+            ) {
                 move_by = -1;
             }
         });
     });
-    ui.separator();
     let mut edited = false;
     if add {
         let index = crate::project_edit::add_variable(inputs, outputs, state.show_outputs);
@@ -116,10 +124,74 @@ pub fn show(
     edited
 }
 
+// Keep the two trailing widths stable when the window grows. The name takes the rest.
+const DEFAULT_WIDTHS: [f32; 2] = [136., 96.];
+const MIN_WIDTHS: [f32; 3] = [120., 104., 72.];
+
+fn column_widths(ui: &Ui, key: egui::Id, width: f32) -> [f32; 3] {
+    let [kind, dimension] = ui
+        .data(|data| data.get_temp::<[f32; 2]>(key))
+        .unwrap_or(DEFAULT_WIDTHS);
+    let dimension = dimension.clamp(MIN_WIDTHS[2], width - MIN_WIDTHS[0] - MIN_WIDTHS[1]);
+    let kind = kind.clamp(MIN_WIDTHS[1], width - MIN_WIDTHS[0] - dimension);
+    [width - kind - dimension, kind, dimension]
+}
+
+fn resize_columns(
+    ui: &mut Ui,
+    key: egui::Id,
+    header: egui::Rect,
+    scroll: f32,
+    mut widths: [f32; 3],
+) {
+    let mut x = header.left() - scroll;
+    for (i, label) in ["名称与类型", "类型与维度"].into_iter().enumerate() {
+        x += widths[i];
+        let handle = egui::Rect::from_center_size(
+            egui::pos2(x, header.center().y),
+            egui::vec2(10., header.height()),
+        )
+        .intersect(header);
+        if !handle.is_positive() {
+            continue;
+        }
+        let divider = ui
+            .interact(handle, key.with(i), egui::Sense::click_and_drag())
+            .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal)
+            .on_hover_text("拖动调整列宽，双击恢复默认列宽");
+        divider.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Splitter,
+                divider.enabled(),
+                format!("调整{label}列宽"),
+            )
+        });
+        if divider.hovered() || divider.dragged() {
+            ui.painter()
+                .vline(x, header.y_range(), egui::Stroke::new(2., theme::ACCENT));
+        }
+        if divider.double_clicked() {
+            ui.data_mut(|data| data.remove::<[f32; 2]>(key));
+            ui.ctx().request_repaint();
+        } else if divider.dragged() {
+            let delta = divider.drag_delta().x.clamp(
+                -(widths[i] - MIN_WIDTHS[i]).max(0.),
+                (widths[i + 1] - MIN_WIDTHS[i + 1]).max(0.),
+            );
+            widths[i] += delta;
+            widths[i + 1] -= delta;
+            ui.data_mut(|data| data.insert_temp(key, [widths[1], widths[2]]));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
 fn table(ui: &mut Ui, variables: &mut [Variable], selected: &mut Option<usize>) -> bool {
     let mut edited = false;
     let width = (ui.available_width() - ui.spacing().scroll.allocated_width()).max(400.);
-    let columns = table::Columns::new([width - 232., 136., 96.]);
+    let key = ui.make_persistent_id("variable-column-widths");
+    let widths = column_widths(ui, key, width);
+    let columns = table::Columns::new(widths);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.;
         let (mut header, _) = ui.allocate_exact_size(
@@ -148,15 +220,18 @@ fn table(ui: &mut Ui, variables: &mut [Variable], selected: &mut Option<usize>) 
                         let name = table::editor(ui, cells[0], 0, |ui| {
                             ui.add_sized(
                                 ui.available_size(),
-                                egui::TextEdit::singleline(&mut variable.name),
+                                egui::TextEdit::singleline(&mut variable.name)
+                                    .hint_text("变量名称"),
                             )
                         })
                         .inner;
                         edited |= name.changed();
+                        let name = name.on_hover_text(&variable.name);
                         let kind = table::editor(ui, cells[1], 1, |ui| {
                             ComboBox::from_id_salt("type")
                                 .selected_text(variable.data_type.label())
                                 .width(ui.available_width())
+                                .truncate()
                                 .show_ui(ui, |ui| {
                                     for kind in VariableType::ALL {
                                         edited |= ui
@@ -175,7 +250,8 @@ fn table(ui: &mut Ui, variables: &mut [Variable], selected: &mut Option<usize>) 
                             ui.add(
                                 egui::DragValue::new(&mut variable.dimension)
                                     .speed(1.)
-                                    .min_size(egui::vec2(0., ui.available_height())),
+                                    .suffix(egui::Atom::grow())
+                                    .min_size(ui.available_size()),
                             )
                         })
                         .inner;
@@ -193,12 +269,9 @@ fn table(ui: &mut Ui, variables: &mut [Variable], selected: &mut Option<usize>) 
                 }
             });
         header.max.x = list.inner_rect.right();
-        columns.header_left(
-            ui,
-            header,
-            ["名称", "类型", "维度"],
-            list.state.unclamped_offset().x,
-        );
+        let scroll = list.state.unclamped_offset().x;
+        columns.header_left(ui, header, ["名称", "类型", "维度"], scroll);
+        resize_columns(ui, key, header, scroll, widths);
     });
     edited
 }

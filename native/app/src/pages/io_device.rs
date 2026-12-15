@@ -1,7 +1,7 @@
 use super::{PageRequest, PageResponse, PageState, fields};
 use crate::model::*;
 use egui::{ComboBox, Ui};
-use simbridge_ui::theme;
+use simbridge_ui::{icons, theme};
 
 pub fn show(
     ui: &mut Ui,
@@ -16,6 +16,44 @@ pub fn show(
     fields::form(ui, |ui| {
         editor(ui, device, id, &project.targets, state, out)
     });
+}
+
+fn binding<'a>(
+    ui: &mut Ui,
+    key: &'static str,
+    selected: &mut Option<Id>,
+    name: Option<&str>,
+    options: impl Iterator<Item = (Id, &'a str)>,
+) -> (egui::Response, bool) {
+    // Reserve the location link even when the binding is empty.
+    let width = (ui.available_width() - ui.spacing().item_spacing.x - 36.).max(48.);
+    let label = name.unwrap_or("未选择");
+    let response = ui
+        .allocate_ui_with_layout(
+            egui::vec2(width, theme::ROW_HEIGHT),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ComboBox::from_id_salt(key)
+                    .selected_text(label)
+                    .width(ui.available_width())
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(selected, None, "未选择");
+                        for (id, option) in options {
+                            ui.selectable_value(selected, Some(id), option);
+                        }
+                    })
+                    .response
+                    .on_hover_text(label)
+            },
+        )
+        .inner;
+    let locate = name.is_some_and(|name| {
+        ui.link("定位")
+            .on_hover_text(format!("打开「{name}」的配置"))
+            .clicked()
+    });
+    (response, locate)
 }
 
 fn editor(
@@ -35,7 +73,7 @@ fn editor(
             .iter()
             .find(|item| Some(item.id) == device.peripheral_id)
     });
-    fields::section(ui, "基本信息");
+    fields::icon_heading(ui, icons::PLUG, "基本信息");
     fields::pair(ui, |ui, column| {
         if column == 0 {
             out.edited |= fields::text(ui, "设备名称", "name", &mut device.name, state);
@@ -44,39 +82,19 @@ fn editor(
         }
     });
     ui.add_space(12.);
-    fields::section(ui, "板卡与外设");
+    fields::icon_heading(ui, icons::CIRCUIT_BOARD, "板卡与外设");
     fields::pair(ui, |ui, column| {
         if column == 0 {
             fields::row(ui, "板卡", |ui| {
                 let mut selected = device.target_id;
-                let width =
-                    (ui.available_width() - if target.is_some() { 40. } else { 0. }).max(0.);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(width, theme::ROW_HEIGHT),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        let response = ComboBox::from_id_salt("target")
-                            .selected_text(
-                                target
-                                    .map(|target| target.name.as_str())
-                                    .unwrap_or("未选择"),
-                            )
-                            .width(ui.available_width())
-                            .truncate()
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut selected, None, "未选择");
-                                for target in targets {
-                                    ui.selectable_value(
-                                        &mut selected,
-                                        Some(target.id),
-                                        &target.name,
-                                    );
-                                }
-                            })
-                            .response;
-                        fields::focus(&response, "binding", state);
-                    },
+                let (response, locate) = binding(
+                    ui,
+                    "target",
+                    &mut selected,
+                    target.map(|t| t.name.as_str()),
+                    targets.iter().map(|t| (t.id, t.name.as_str())),
                 );
+                fields::focus(&response, "binding", state);
                 if selected != device.target_id {
                     out.requests.push(PageRequest::ConfigureIoDevice {
                         device: id,
@@ -84,43 +102,23 @@ fn editor(
                         peripheral: None,
                     });
                 }
-                if let Some(target) = target {
-                    if ui.link("定位").clicked() {
-                        out.requests
-                            .push(PageRequest::Select(Selection::Target(target.id)));
-                    }
+                if locate && let Some(target) = target {
+                    out.requests
+                        .push(PageRequest::Select(Selection::Target(target.id)));
                 }
             });
         } else {
             fields::row(ui, "外设", |ui| {
                 let mut selected = device.peripheral_id;
-                let width =
-                    (ui.available_width() - if peripheral.is_some() { 40. } else { 0. }).max(0.);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(width, theme::ROW_HEIGHT),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ComboBox::from_id_salt("peripheral")
-                            .selected_text(
-                                peripheral
-                                    .map(|item| item.name.as_str())
-                                    .unwrap_or("未选择"),
-                            )
-                            .width(ui.available_width())
-                            .truncate()
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut selected, None, "未选择");
-                                if let Some(target) = target {
-                                    for item in &target.peripherals {
-                                        ui.selectable_value(
-                                            &mut selected,
-                                            Some(item.id),
-                                            &item.name,
-                                        );
-                                    }
-                                }
-                            });
-                    },
+                let (_, locate) = binding(
+                    ui,
+                    "peripheral",
+                    &mut selected,
+                    peripheral.map(|p| p.name.as_str()),
+                    target
+                        .into_iter()
+                        .flat_map(|t| &t.peripherals)
+                        .map(|p| (p.id, p.name.as_str())),
                 );
                 if selected != device.peripheral_id {
                     out.requests.push(PageRequest::ConfigureIoDevice {
@@ -129,18 +127,31 @@ fn editor(
                         peripheral: selected,
                     });
                 }
-                if let (Some(target), Some(peripheral)) = (target, peripheral) {
-                    if ui.link("定位").clicked() {
-                        out.requests
-                            .push(PageRequest::Select(Selection::Peripheral {
-                                target: target.id,
-                                peripheral: peripheral.id,
-                            }));
-                    }
+                if locate && let (Some(target), Some(peripheral)) = (target, peripheral) {
+                    out.requests
+                        .push(PageRequest::Select(Selection::Peripheral {
+                            target: target.id,
+                            peripheral: peripheral.id,
+                        }));
                 }
             });
         }
     });
+    match target {
+        None if targets.is_empty() => {
+            ui.weak("请先在项目树中添加板卡。");
+        }
+        None => {
+            ui.weak("先选择板卡，再选择该板卡上的外设。");
+        }
+        Some(t) if t.peripherals.is_empty() => {
+            ui.weak("此板卡尚无外设。点击板卡旁的「定位」可前往添加。");
+        }
+        Some(_) if peripheral.is_none() => {
+            ui.weak("请选择外设以配置通信方式。");
+        }
+        _ => {}
+    }
     let (port, socket) = match &mut device.channel {
         Channel::W5300Tcp { socket, port } | Channel::W5300Udp { socket, port } => {
             (port, Some(socket))
@@ -149,20 +160,17 @@ fn editor(
         _ => return,
     };
     ui.add_space(12.);
-    fields::section(ui, "端口参数");
+    fields::icon_heading(ui, icons::ETHERNET, "端口参数");
     let mut socket = socket;
     fields::pair(ui, |ui, column| {
         if column == 0 {
-            fields::row(ui, "端口", |ui| {
-                let width = ui.available_width();
-                let response = ui.add(
-                    egui::DragValue::new(port)
-                        .speed(1.)
-                        .min_size(egui::vec2(width, theme::ROW_HEIGHT)),
-                );
-                fields::focus(&response, "port", state);
-                out.edited |= response.changed();
-            });
+            out.edited |= fields::numeric(
+                ui,
+                "端口",
+                "port",
+                egui::DragValue::new(port).speed(1.),
+                state,
+            );
         } else if let Some(socket) = socket.as_deref_mut() {
             fields::row(ui, "Socket", |ui| {
                 let response = ComboBox::from_id_salt("socket")

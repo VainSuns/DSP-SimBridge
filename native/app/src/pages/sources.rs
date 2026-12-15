@@ -3,11 +3,12 @@ mod list;
 use super::{PageRequest, PageResponse, PageState, fields};
 use crate::{model::*, sources::builtins};
 use egui::{ComboBox, Ui};
-use simbridge_ui::{icons, widgets};
+use simbridge_ui::{icons, theme, widgets};
 
 pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut PageResponse) {
     if project.algorithms.is_empty() {
-        ui.weak("尚无算法");
+        fields::icon_heading(ui, icons::FUNCTION, "尚无算法");
+        ui.weak("添加算法后，可在这里配置各算法的源码。");
         if ui
             .add(widgets::icon_button(icons::FUNCTION, "添加算法"))
             .clicked()
@@ -39,7 +40,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
             .iter_mut()
             .find(|a| Some(a.id) == state.source_algorithm)
         {
-            fields::section(ui, &a.name);
+            fields::icon_heading(ui, icons::FUNCTION, &a.name);
             editor(
                 ui,
                 &mut a.source,
@@ -65,7 +66,8 @@ pub fn board(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mu
             })
             .collect::<Vec<_>>();
         if rows.is_empty() {
-            ui.weak("尚无 C6655 板卡");
+            fields::icon_heading(ui, icons::CIRCUIT_BOARD, "尚无 C6655 板卡");
+            ui.weak("在项目树中添加 C6655 板卡后，可在这里配置板级源码。");
             return;
         }
         list::show(
@@ -81,7 +83,7 @@ pub fn board(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mu
             .iter_mut()
             .find(|t| Some(t.id) == state.source_target)
         {
-            fields::section(ui, &t.name);
+            fields::icon_heading(ui, icons::CIRCUIT_BOARD, &t.name);
             editor(
                 ui,
                 &mut t.board_source,
@@ -108,6 +110,7 @@ fn editor(
             let response = ComboBox::from_id_salt("source-mode")
                 .selected_text(mode.label())
                 .width(ui.available_width())
+                .truncate()
                 .show_ui(ui, |ui| {
                     for option in SourceMode::ALL {
                         ui.selectable_value(&mut mode, option, option.label());
@@ -130,8 +133,9 @@ fn editor(
         if source.mode == SourceMode::GeneratedExample {
             fields::row(ui, "内置实现", |ui| {
                 let current = catalog.find(source.builtin.as_deref());
+                let label = current.map_or("请重新选择", |item| item.label);
                 let response = ComboBox::from_id_salt("source_builtin")
-                    .selected_text(current.map_or("请重新选择", |item| item.label))
+                    .selected_text(label)
                     .width(ui.available_width())
                     .truncate()
                     .show_ui(ui, |ui| {
@@ -143,9 +147,15 @@ fn editor(
                             }
                         }
                     })
-                    .response;
+                    .response
+                    .on_hover_text(label);
                 fields::focus(&response, "source_builtin", state);
             });
+            if catalog.find(source.builtin.as_deref()).is_none() {
+                ui.colored_label(theme::WARNING, "原内置实现不可用，请重新选择。");
+            } else {
+                ui.weak("更新已有实现时，请在生成预览的写入清单中选择「归档并替换」。");
+            }
         } else if source.mode == SourceMode::ExternalCopy {
             let (edited, browse) = fields::path(
                 ui,
@@ -159,8 +169,18 @@ fn editor(
             if browse {
                 out.requests.push(request);
             }
+            ui.weak("生成时复制源文件，原文件保持不变。");
         } else if source.mode == SourceMode::ExternalReference {
-            fields::readonly(ui, "原引用文件", &source.path);
+            fields::row(ui, "原引用文件", |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(&source.path).weak()).truncate())
+                    .on_hover_text(&source.path);
+            });
+            ui.colored_label(
+                theme::WARNING,
+                "请重新选择源码方式。选择「外部源码」可沿用原路径。",
+            );
+        } else {
+            ui.weak("生成接口和适配文件后，请自行将实现文件加入工程。");
         }
     });
 }

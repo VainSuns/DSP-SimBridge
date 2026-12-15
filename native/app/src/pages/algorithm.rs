@@ -1,7 +1,7 @@
 use super::{PageRequest, PageResponse, PageState, fields, io};
 use crate::model::*;
 use egui::{ComboBox, Grid, Ui};
-use simbridge_ui::theme;
+use simbridge_ui::{icons, theme};
 
 pub fn show(
     ui: &mut Ui,
@@ -19,11 +19,8 @@ pub fn show(
         return;
     };
     fields::form(ui, |ui| {
-        ui.label(egui::RichText::new("基本信息").font(theme::section_font()));
-        ui.add_space(8.);
-        ui.spacing_mut().item_spacing = egui::vec2(24., 8.);
+        fields::icon_heading(ui, icons::FUNCTION, "基本信息");
         fields::pair(ui, |ui, column| {
-            ui.spacing_mut().item_spacing.x = 8.;
             out.edited |= match column {
                 0 => fields::text(ui, "显示名称", "name", &mut algorithm.name, state),
                 _ => fields::text(
@@ -36,64 +33,69 @@ pub fn show(
             };
         });
         fields::pair(ui, |ui, column| {
-            ui.spacing_mut().item_spacing.x = 8.;
             if column == 0 {
-                fields::row(ui, "采样周期 (s)", |ui| {
-                    let width = ui.available_width();
-                    let response = ui.add_sized(
-                        [width, theme::ROW_HEIGHT],
-                        egui::DragValue::new(&mut algorithm.sample_time)
-                            .speed(0.00001)
-                            .min_size(egui::vec2(width, theme::ROW_HEIGHT))
-                            .custom_formatter(|value, _| format!("{value:e}")),
-                    );
-                    fields::focus(&response, "sample_time", state);
-                    out.edited |= response.changed();
-                });
+                out.edited |= fields::numeric(
+                    ui,
+                    "采样周期 (s)",
+                    "sample_time",
+                    egui::DragValue::new(&mut algorithm.sample_time)
+                        .speed(0.00001)
+                        .custom_formatter(|value, _| format!("{value:e}")),
+                    state,
+                );
             } else {
                 device_reference(ui, algorithm, &choices, state, out);
             }
         });
         ui.add_space(4.);
-        egui::CollapsingHeader::new("通信限制")
+        egui::CollapsingHeader::new(egui::RichText::new("通信限制").font(theme::section_font()))
             .open((state.focus_field == Some("payload_limit")).then_some(true))
             .show(ui, |ui| {
-                fields::row(ui, "最大载荷 (B)", |ui| {
-                    let response = ui
-                        .add(egui::DragValue::new(&mut algorithm.payload_limit).speed(2.))
-                        .on_hover_text("协议安全上限，单位为 8 位字节；不是缓冲区分配大小。");
-                    fields::focus(&response, "payload_limit", state);
-                    out.edited |= response.changed();
+                fields::pair(ui, |ui, column| {
+                    if column == 0 {
+                        out.edited |= fields::numeric(
+                            ui,
+                            "最大载荷 (B)",
+                            "payload_limit",
+                            egui::DragValue::new(&mut algorithm.payload_limit).speed(2.),
+                            state,
+                        );
+                    } else {
+                        ui.weak("协议安全上限，按 8 位字节计。缓冲区大小由接口决定。");
+                    }
                 });
             });
     });
-    ui.add_space(18.);
+    ui.add_space(12.);
     out.edited |= io::show(ui, &mut algorithm.inputs, &mut algorithm.outputs, state);
     ui.add_space(12.);
-    ui.collapsing("接口摘要", |ui| {
-        interface_summary(ui, algorithm);
-    });
+    ui.collapsing(
+        egui::RichText::new("接口摘要").font(theme::section_font()),
+        |ui| {
+            interface_summary(ui, algorithm);
+        },
+    );
 }
 
 fn interface_summary(ui: &mut Ui, algorithm: &Algorithm) {
     let Ok(report) = crate::interface::report(algorithm) else {
-        ui.weak("请完善输入、输出变量。");
+        ui.colored_label(theme::WARNING, "请完善输入、输出变量。");
         return;
     };
     let columns = [
         [
             ("输入消息 (B)", report.input_payload_octets.to_string()),
             ("输入数据 (B)", report.input_data_octets.to_string()),
-            ("接收帧 (16-bit 字)", report.rx_frame_words.to_string()),
+            ("接收帧 (16 位字)", report.rx_frame_words.to_string()),
             (
-                "协议缓冲 (16-bit 字)",
+                "协议缓冲 (16 位字)",
                 report.protocol_buffer_words.to_string(),
             ),
         ],
         [
             ("输出消息 (B)", report.output_payload_octets.to_string()),
             ("输出数据 (B)", report.output_data_octets.to_string()),
-            ("发送帧 (16-bit 字)", report.tx_frame_words.to_string()),
+            ("发送帧 (16 位字)", report.tx_frame_words.to_string()),
             ("接口标识", format!("{:08X}", report.hash)),
         ],
     ];
@@ -122,27 +124,31 @@ fn device_reference(
 ) {
     fields::row(ui, "IoDevice", |ui| {
         let mut selected = algorithm.io_device_id;
-        let width = (ui.available_width() - 56.).max(60.);
-        ui.scope(|ui| {
-            let response = ComboBox::from_id_salt("io-device-reference")
-                .selected_text(
-                    choices
-                        .iter()
-                        .find(|(id, _)| Some(*id) == selected)
-                        .map(|(_, name)| name.as_str())
-                        .unwrap_or("未选择"),
-                )
-                .width(width)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut selected, None, "未选择");
-                    for (id, name) in choices {
-                        ui.selectable_value(&mut selected, Some(*id), name);
-                    }
-                })
-                .response;
-            fields::focus(&response, "binding", state);
-        })
-        .response;
+        let width = (ui.available_width() - ui.spacing().item_spacing.x - 36.).max(60.);
+        let name = choices
+            .iter()
+            .find(|(id, _)| Some(*id) == selected)
+            .map(|(_, name)| name.as_str())
+            .unwrap_or("未选择");
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, theme::ROW_HEIGHT),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let response = ComboBox::from_id_salt("io-device-reference")
+                    .selected_text(name)
+                    .width(ui.available_width())
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut selected, None, "未选择");
+                        for (id, name) in choices {
+                            ui.selectable_value(&mut selected, Some(*id), name);
+                        }
+                    })
+                    .response
+                    .on_hover_text(name);
+                fields::focus(&response, "binding", state);
+            },
+        );
         if selected != algorithm.io_device_id {
             out.requests.push(PageRequest::SelectIoDevice {
                 algorithm: algorithm.id,
@@ -151,7 +157,8 @@ fn device_reference(
         }
         if ui
             .add_enabled(algorithm.io_device_id.is_some(), egui::Link::new("定位"))
-            .on_hover_text("打开所选 IoDevice")
+            .on_hover_text(format!("打开「{name}」的配置"))
+            .on_disabled_hover_text("请先选择 IoDevice")
             .clicked()
         {
             if let Some(id) = algorithm.io_device_id {

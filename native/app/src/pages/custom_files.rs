@@ -47,7 +47,7 @@ fn init_selector(ui: &mut Ui, file: &mut CustomFile) -> bool {
                     ui.weak("正在读取…");
                 }
                 Some(Err(e)) => {
-                    ui.label(e);
+                    ui.colored_label(theme::ERROR, e);
                 }
                 Some(Ok(list)) if list.is_empty() => {
                     ui.weak("未找到可调用的无参函数");
@@ -88,18 +88,26 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
             return;
         };
         ui.add_space(12.);
+        let count = board.custom_files.len();
         ui.horizontal(|ui| {
-            fields::section(ui, "文件");
-            if ui
-                .add(widgets::icon_button(icons::ADD, "添加文件"))
-                .clicked()
-            {
-                out.requests.push(PageRequest::AddCustom(board.id));
-            }
+            ui.label(RichText::new(format!("文件 · {count}")).font(theme::section_font()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(widgets::icon_button(icons::FILE_PLUS, "添加文件"))
+                    .clicked()
+                {
+                    out.requests.push(PageRequest::AddCustom(board.id));
+                }
+            });
         });
         let custom = board.kind == TargetKind::C6655;
         if custom {
             ui.weak("板级初始化后、BIOS_start 前按列表顺序调用。int 返回非零时停止启动。");
+        }
+        if count == 0 {
+            ui.add_space(4.);
+            ui.weak("此板卡尚无自定义文件。可一次添加多个 .c 和 .h 文件。");
+            return;
         }
         egui::ScrollArea::horizontal().show(ui, |ui| {
             let width = ui.available_width().max(if custom { 690. } else { 380. });
@@ -117,11 +125,10 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                 )
             } else {
                 (
-                    table::Columns::new([width * 0.23, width * 0.50 - 40., width * 0.27, 40.]),
-                    vec!["文件名", "源文件路径", "目标目录", ""],
+                    table::Columns::new([width * 0.23, width * 0.50 - 48., width * 0.27, 48.]),
+                    vec!["文件名", "源文件路径", "目标目录", "操作"],
                 )
             };
-            let count = board.custom_files.len();
             let mut reorder = None;
             let mut remove = None;
             ui.spacing_mut().item_spacing.y = 0.;
@@ -138,8 +145,12 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                         .to_string_lossy();
                     table::text_cell_left(ui, cells[0], RichText::new(name))
                         .on_hover_text(&file.source_path);
-                    table::text_cell_left(ui, cells[1], RichText::new(&file.source_path))
-                        .on_hover_text(&file.source_path);
+                    table::text_cell_left(
+                        ui,
+                        cells[1],
+                        RichText::new(&file.source_path).color(theme::MUTED),
+                    )
+                    .on_hover_text(&file.source_path);
                     table::editor(ui, cells[2], 2, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.;
@@ -149,6 +160,11 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                             );
                             fields::focus(&edit, "custom_files", state);
                             out.edited |= edit.changed();
+                            edit.on_hover_text(if file.directory == "." {
+                                "根目录"
+                            } else {
+                                file.directory.as_str()
+                            });
                             widgets::icon_menu(
                                 ui,
                                 icons::CHEVRON_DOWN,
@@ -186,6 +202,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                     let col = cells.len() - 1;
                     table::editor(ui, cells[col], col, |ui| {
                         ui.spacing_mut().item_spacing.x = 2.;
+                        ui.add_space(if custom { 2. } else { 8. });
                         if custom {
                             if action(ui, icons::ARROW_UP, "上移文件", index > 0) {
                                 reorder = Some((index, index - 1));
@@ -193,6 +210,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                             if action(ui, icons::ARROW_DOWN, "下移文件", index + 1 < count) {
                                 reorder = Some((index, index + 1));
                             }
+                            ui.add_space(6.);
                         }
                         if action(ui, icons::DELETE, "移除文件", true) {
                             remove = Some(index);
@@ -221,7 +239,8 @@ fn target<'a>(
         .and_then(|id| project.target(id))
         .or_else(|| project.targets.first())
     else {
-        ui.weak("尚无板卡");
+        fields::icon_heading(ui, icons::CIRCUIT_BOARD, "尚无板卡");
+        ui.weak("在项目树中添加板卡后，可为它添加自定义文件。");
         return None;
     };
     state.source_target = Some(current.id);
@@ -234,7 +253,9 @@ fn target<'a>(
                 for board in &project.targets {
                     ui.selectable_value(&mut state.source_target, Some(board.id), &board.name);
                 }
-            });
+            })
+            .response
+            .on_hover_text(&current.name);
     });
     project
         .targets

@@ -63,7 +63,23 @@ pub(super) fn show(
                             row.scroll_to_me(None);
                         }
                         let text = implementation(item.source, catalog);
-                        let values = [item.name, item.source.mode.label(), text];
+                        let mode = item.source.mode;
+                        row.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::Row,
+                                row.enabled(),
+                                active,
+                                format!("{} · {} · {text}", item.name, mode.label()),
+                            )
+                        });
+                        let missing = match mode {
+                            SourceMode::GeneratedExample => {
+                                catalog.find(item.source.builtin.as_deref()).is_none()
+                            }
+                            SourceMode::ExternalCopy => item.source.path.is_empty(),
+                            _ => false,
+                        };
+                        let values = [item.name, mode.label(), text];
                         for (index, (cell, value)) in
                             columns.cells(row.rect).zip(values).enumerate()
                         {
@@ -72,7 +88,14 @@ pub(super) fn show(
                             } else {
                                 value
                             };
-                            table::text_cell_left(ui, cell, RichText::new(value))
+                            let color = match index {
+                                1 if mode == SourceMode::ExternalReference => theme::WARNING,
+                                2 if missing => theme::WARNING,
+                                0 if active => theme::ACCENT,
+                                1 | 2 if !active => theme::MUTED,
+                                _ => theme::TEXT,
+                            };
+                            table::text_cell_left(ui, cell, RichText::new(value).color(color))
                                 .on_hover_text(hint);
                         }
                     });
@@ -82,9 +105,13 @@ pub(super) fn show(
         columns.header_left(
             ui,
             header,
-            [label, "源码方式", "内置实现 / 文件名"],
+            [
+                &format!("{label} · {}", rows.len()),
+                "源码方式",
+                "内置实现 / 文件名",
+            ],
             list.state.unclamped_offset().x,
         );
     });
-    ui.add_space(8.);
+    ui.add_space(12.);
 }

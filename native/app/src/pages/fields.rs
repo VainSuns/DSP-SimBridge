@@ -3,6 +3,35 @@ use egui::{Response, Ui};
 pub use simbridge_ui::form::{form, pair, readonly, row, section};
 use simbridge_ui::{icons, theme, widgets};
 
+pub fn icon_heading(ui: &mut Ui, icon: &str, title: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::GROUP_GAP;
+        ui.add(egui::WidgetAtom::new(icons::centered_glyph(
+            icon,
+            16.,
+            Some(theme::ACCENT),
+        )));
+        ui.add(egui::Label::new(egui::RichText::new(title).font(theme::section_font())).truncate())
+            .on_hover_text(title);
+    });
+}
+
+pub fn numeric(
+    ui: &mut Ui,
+    label: &str,
+    key: &'static str,
+    editor: egui::DragValue<'_>,
+    state: &mut PageState,
+) -> bool {
+    row(ui, label, |ui| {
+        let size = egui::vec2(ui.available_width(), theme::ROW_HEIGHT);
+        // DragValue uses a centered button until it enters text editing.
+        let response = ui.add(editor.suffix(egui::Atom::grow()).min_size(size));
+        focus(&response, key, state);
+        response.changed()
+    })
+}
+
 pub fn text(
     ui: &mut Ui,
     label: &str,

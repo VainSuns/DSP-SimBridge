@@ -1,6 +1,7 @@
 use super::{PageResponse, PageState, fields};
 use crate::model::*;
 use egui::{ComboBox, Ui};
+use simbridge_ui::icons;
 
 pub fn show(
     ui: &mut Ui,
@@ -25,10 +26,10 @@ pub fn show(
         return;
     };
     fields::form(ui, |ui| {
-        fields::section(ui, "基本信息");
+        fields::icon_heading(ui, icons::PLUG, "基本信息");
         fields::pair(ui, |ui, column| {
             if column == 0 {
-                out.edited |= fields::text(ui, "名称", "name", &mut peripheral.name, state);
+                out.edited |= fields::text(ui, "外设名称", "name", &mut peripheral.name, state);
             } else {
                 fields::readonly(ui, "接口", peripheral.settings.label());
             }
@@ -49,7 +50,7 @@ fn network_fields(
     state: &mut PageState,
     out: &mut PageResponse,
 ) {
-    fields::section(ui, "网络参数");
+    fields::icon_heading(ui, icons::ETHERNET, "网络参数");
     fields::pair(ui, |ui, column| {
         out.edited |= if column == 0 {
             fields::text(ui, "IP 地址", "ip", &mut network.ip, state)
@@ -61,15 +62,15 @@ fn network_fields(
         if column == 0 {
             out.edited |= fields::text(ui, "网关", "gateway", &mut network.gateway, state);
         } else if ndk {
-            fields::row(ui, "PHY 地址", |ui| {
-                let response = ui.add(
-                    egui::DragValue::new(&mut network.phy_addr)
-                        .range(0..=31)
-                        .clamp_existing_to_range(false),
-                );
-                fields::focus(&response, "phy_addr", state);
-                out.edited |= response.changed();
-            });
+            out.edited |= fields::numeric(
+                ui,
+                "PHY 地址",
+                "phy_addr",
+                egui::DragValue::new(&mut network.phy_addr)
+                    .range(0..=31)
+                    .clamp_existing_to_range(false),
+                state,
+            );
         } else {
             out.edited |= fields::text(ui, "MAC 地址", "mac", &mut network.mac, state);
         }
@@ -81,6 +82,7 @@ fn network_fields(
                     let response = ComboBox::from_id_salt("mac_source")
                         .selected_text(network.mac_source.label())
                         .width(ui.available_width())
+                        .truncate()
                         .show_ui(ui, |ui| {
                             for source in [MacSource::Efuse, MacSource::Project, MacSource::Board] {
                                 out.edited |= ui
@@ -97,13 +99,21 @@ fn network_fields(
                 });
             } else if network.mac_source == MacSource::Project {
                 out.edited |= fields::text(ui, "MAC 地址", "mac", &mut network.mac, state);
+            } else if network.mac_source == MacSource::Board {
+                fields::row(ui, "板级函数", |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new("c6655_board_get_mac").weak())
+                            .truncate(),
+                    )
+                    .on_hover_text("请在板级源码中实现 c6655_board_get_mac()。");
+                });
             }
         });
     }
 }
 
 fn serial_fields(ui: &mut Ui, serial: &mut Serial, state: &mut PageState, out: &mut PageResponse) {
-    fields::section(ui, "串口参数");
+    fields::icon_heading(ui, icons::CABLE, "串口参数");
     fields::pair(ui, |ui, column| {
         if column == 0 {
             out.edited |= fields::choice(
@@ -160,7 +170,7 @@ fn serial_fields(ui: &mut Ui, serial: &mut Serial, state: &mut PageState, out: &
         }
     });
     ui.add_space(12.);
-    fields::section(ui, "引脚");
+    fields::icon_heading(ui, icons::CIRCUIT_BOARD, "引脚");
     fields::pair(ui, |ui, column| {
         if column == 0 {
             out.edited |= pin_selector(
@@ -182,6 +192,7 @@ fn serial_fields(ui: &mut Ui, serial: &mut Serial, state: &mut PageState, out: &
             );
         }
     });
+    ui.add_space(4.);
     egui::CollapsingHeader::new("引脚电气属性")
         .open(
             matches!(
@@ -312,6 +323,9 @@ fn pin_selector(
             })
             .response;
         fields::focus(&response, key, state);
+        if !value.is_empty() && value != "None" {
+            response.on_hover_text(value.as_str());
+        }
         changed
     })
 }

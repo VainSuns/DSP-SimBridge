@@ -1,7 +1,50 @@
 use super::{PageRequest, PageResponse, PageState, fields};
 use crate::model::*;
 use egui::Ui;
-use simbridge_ui::widgets;
+use simbridge_ui::{icons, table, theme, widgets};
+
+fn peripheral_header(ui: &mut Ui, board: Id) -> [f32; 2] {
+    const DEFAULT: f32 = 2. / 3.;
+    let key = ui.make_persistent_id(("peripheral-columns", board));
+    let width = ui.available_width().max(1.);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(width, theme::ROW_HEIGHT), egui::Sense::hover());
+    let min = 80_f32.min(width * 0.5);
+    let ratio = ui.data(|data| data.get_temp::<f32>(key)).unwrap_or(DEFAULT);
+    let mut left = (width * ratio).clamp(min, width - min);
+    let handle = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + left, rect.center().y),
+        egui::vec2(10., rect.height()),
+    );
+    let divider = ui
+        .interact(handle, key, egui::Sense::click_and_drag())
+        .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal)
+        .on_hover_text("拖动调整列宽，双击恢复默认比例");
+    divider.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Splitter,
+            divider.enabled(),
+            "调整名称和接口列宽",
+        )
+    });
+    if divider.double_clicked() {
+        ui.data_mut(|data| data.remove::<f32>(key));
+        left = (width * DEFAULT).clamp(min, width - min);
+    } else if divider.dragged() {
+        left = (left + divider.drag_delta().x).clamp(min, width - min);
+        ui.data_mut(|data| data.insert_temp(key, left / width));
+    }
+    let widths = [left, width - left];
+    table::Columns::new(widths).header_left(ui, rect, ["名称", "接口"], 0.);
+    if divider.hovered() || divider.dragged() {
+        ui.painter().vline(
+            rect.left() + left,
+            rect.y_range(),
+            egui::Stroke::new(2., theme::ACCENT),
+        );
+    }
+    widths
+}
 
 pub fn show(
     ui: &mut Ui,
@@ -15,16 +58,16 @@ pub fn show(
         return;
     };
     fields::form(ui, |ui| {
-        fields::section(ui, "基本信息");
+        fields::icon_heading(ui, icons::CIRCUIT_BOARD, "基本信息");
         fields::pair(ui, |ui, column| {
             if column == 0 {
-                out.edited |= fields::text(ui, "名称", "name", &mut target.name, state);
+                out.edited |= fields::text(ui, "板卡名称", "name", &mut target.name, state);
             } else {
                 fields::readonly(ui, "芯片型号", target.kind.label());
             }
         });
         ui.add_space(12.);
-        fields::section(ui, "编译配置");
+        fields::icon_heading(ui, icons::SETTINGS, "编译配置");
         if target.kind == TargetKind::F28377D {
             fields::pair(ui, |ui, column| {
                 out.edited |= if column == 0 {
@@ -45,44 +88,48 @@ pub fn show(
                 if column == 0 {
                     fields::readonly(ui, "ABI", &target.abi);
                 } else {
-                    fields::row(ui, "CPU 主频 (MHz)", |ui| {
-                        let response = ui.add(egui::DragValue::new(&mut config.cpu_mhz));
-                        fields::focus(&response, "cpu_mhz", state);
-                        out.edited |= response.changed();
-                    });
+                    out.edited |= fields::numeric(
+                        ui,
+                        "CPU 主频 (MHz)",
+                        "cpu_mhz",
+                        egui::DragValue::new(&mut config.cpu_mhz),
+                        state,
+                    );
                 }
             });
             ui.add_space(12.);
-            fields::section(ui, "DDR3");
+            fields::icon_heading(ui, icons::CPU, "DDR3 内存");
             fields::pair(ui, |ui, column| {
-                if column == 0 {
-                    fields::row(ui, "起始地址", |ui| {
-                        let response = ui.add(
-                            egui::DragValue::new(&mut config.ddr3_base)
-                                .hexadecimal(8, false, true)
-                                .prefix("0x")
-                                .speed(16 * 1024 * 1024),
-                        );
-                        fields::focus(&response, "ddr3_base", state);
-                        out.edited |= response.changed();
-                    });
+                out.edited |= if column == 0 {
+                    fields::numeric(
+                        ui,
+                        "起始地址",
+                        "ddr3_base",
+                        egui::DragValue::new(&mut config.ddr3_base)
+                            .hexadecimal(8, false, true)
+                            .prefix("0x")
+                            .speed(16 * 1024 * 1024),
+                        state,
+                    )
                 } else {
-                    fields::row(ui, "容量 (MiB)", |ui| {
-                        let response = ui.add(egui::DragValue::new(&mut config.ddr3_size_mib));
-                        fields::focus(&response, "ddr3_size_mib", state);
-                        out.edited |= response.changed();
-                    });
-                }
+                    fields::numeric(
+                        ui,
+                        "容量 (MiB)",
+                        "ddr3_size_mib",
+                        egui::DragValue::new(&mut config.ddr3_size_mib),
+                        state,
+                    )
+                };
             });
         }
         if target.kind == TargetKind::C6655 {
             ui.add_space(12.);
-            fields::section(ui, "CCS 工程");
+            fields::icon_heading(ui, icons::HAMMER, "CCS 工程");
             fields::row(ui, "工程生成", |ui| {
                 out.edited |= ui
                     .checkbox(&mut target.ccs.enabled, "生成 CCS 工程文件")
                     .changed();
-                ui.weak("智能托管")
+                ui.weak("冲突时确认")
                     .on_hover_text("保留本地修改，冲突时由你选择是否覆盖。");
             });
             ui.add_enabled_ui(target.ccs.enabled, |ui| {
@@ -99,20 +146,23 @@ pub fn show(
                         });
                     } else {
                         fields::row(ui, "开发环境", |ui| {
-                            egui::ComboBox::from_id_salt(("env", id))
+                            let current =
+                                environments.iter().find(|e| e.id == target.ccs.environment);
+                            let missing = current.is_none() && !target.ccs.environment.is_empty();
+                            let label = current.map(|e| e.label.as_str()).unwrap_or(if missing {
+                                "需重新关联"
+                            } else {
+                                "自动匹配"
+                            });
+                            let selected = if missing {
+                                egui::RichText::new(label).color(theme::WARNING)
+                            } else {
+                                egui::RichText::new(label)
+                            };
+                            let response = egui::ComboBox::from_id_salt(("env", id))
                                 .width(ui.available_width())
                                 .truncate()
-                                .selected_text(
-                                    environments
-                                        .iter()
-                                        .find(|e| e.id == target.ccs.environment)
-                                        .map(|e| e.label.as_str())
-                                        .unwrap_or(if target.ccs.environment.is_empty() {
-                                            "自动匹配"
-                                        } else {
-                                            "需重新关联"
-                                        }),
-                                )
+                                .selected_text(selected)
                                 .show_ui(ui, |ui| {
                                     out.edited |= ui
                                         .selectable_value(
@@ -130,28 +180,41 @@ pub fn show(
                                             )
                                             .changed();
                                     }
-                                });
+                                })
+                                .response;
+                            response.on_hover_text(if missing {
+                                "原开发环境不可用，请选择其他环境或自动匹配。"
+                            } else {
+                                label
+                            });
                         });
                     }
                 });
             });
         }
         ui.add_space(12.);
-        fields::section(ui, "外设");
+        fields::icon_heading(
+            ui,
+            icons::PLUG,
+            &format!("外设 · {}", target.peripherals.len()),
+        );
         if target.peripherals.is_empty() {
-            ui.weak("尚无外设");
+            ui.weak("此板卡尚无外设。点击上方「添加外设」开始配置。");
             return;
         }
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.;
-            widgets::list_header(ui, &[("名称", 2.), ("接口", 1.)]);
+            let [name_width, interface_width] = peripheral_header(ui, id);
             for peripheral in &target.peripherals {
                 let row = ui
                     .push_id(peripheral.id, |ui| {
                         widgets::list_row(
                             ui,
                             false,
-                            &[(&peripheral.name, 2.), (peripheral.settings.label(), 1.)],
+                            &[
+                                (&peripheral.name, name_width),
+                                (peripheral.settings.label(), interface_width),
+                            ],
                         )
                     })
                     .inner;
