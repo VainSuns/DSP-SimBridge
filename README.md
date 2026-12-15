@@ -10,7 +10,7 @@
 
 V5 使用和源码构建见 [V5 使用说明](native/README.md)。目标固件和仿真分别见 [F28377D/CCS 集成](docs/ccs_integration_and_dual_instance_main.md)、[C6655 固件构建与排障](docs/c6655_integration.md)和 [Simulink/MEX 使用指南](docs/simulink_mex_user_guide.md)。
 
-F28377D 已完成 TI 源码编译检查，完整固件在用户的 CCS 板级工程中链接。C6655 支持生成 CCS 9.3 工程及工作台内批量编译，已验证 Debug、Release 链接。MATLAB/MEX 和实机验收待用户完成。
+F28377D 已完成 TI 源码编译检查，完整固件在用户的 CCS 板级工程中链接。C6655 支持生成 CCS 9.3 工程及工作台内批量编译，已验证 Debug、Release 链接。Windows 工作台支持 MATLAB/MEX 增量编译与 DSP 并行构建，见 [MEX 使用指南](docs/simulink_mex_user_guide.md)。实机验收待用户完成。
 
 ## 历史 V4 参考
 

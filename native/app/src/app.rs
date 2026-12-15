@@ -135,12 +135,14 @@ impl eframe::App for SimBridgeApp {
             ui,
             locked || self.ccs.busy() || self.ccs.settings_open(),
             |ui| {
+                let file = self.session.path().map(|p| p.to_owned());
                 changed = self.ccs.toolbar(
                     ui,
                     &mut self.session.project,
                     self.selected,
                     self.owner,
                     locked,
+                    file.as_deref(),
                 );
             },
         );
@@ -150,7 +152,11 @@ impl eframe::App for SimBridgeApp {
         if let Some(command) = command {
             self.command(command, ui.ctx());
         }
-        self.ccs.dialogs(ui, self.owner);
+        let before = self.session.project.build.clone();
+        self.ccs.dialogs(ui, self.owner, &mut self.session.project);
+        if before != self.session.project.build {
+            self.changed();
+        }
         if building && !self.ccs.busy() {
             self.preview_stale = true;
         }

@@ -77,6 +77,7 @@ struct Manifest {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Catalog {
     scope: Option<Id>,
+    host_names: BTreeSet<String>,
     pub old: BTreeMap<PathBuf, Entry>,
     pub documents: BTreeMap<PathBuf, Option<Vec<u8>>>,
     pub groups: BTreeSet<PathBuf>,
@@ -116,10 +117,20 @@ impl Catalog {
             scope,
             ..Self::default()
         };
+        if scope.is_some() && !project.sfun_output.is_empty() {
+            catalog.host_names = build
+                .candidates
+                .iter()
+                .filter_map(|file| {
+                    split(Path::new(&project.sfun_output), &file.path)
+                        .map(|(name, _)| name.to_string())
+                })
+                .collect();
+        }
         let mut known = BTreeSet::new();
         for (root, output) in roots(project) {
             let dsp = output == "DSP";
-            if scope.is_some() && !dsp {
+            if scope.is_some() && !dsp && catalog.host_names.is_empty() {
                 continue;
             }
             let index_path = root.join(INDEX);
@@ -175,7 +186,13 @@ impl Catalog {
                 {
                     return Err(format!("输出清单目录无效或重复：{name}"));
                 }
-                if scope.is_some() && scope != id {
+                if scope.is_some()
+                    && if dsp {
+                        scope != id
+                    } else {
+                        !catalog.host_names.contains(&name)
+                    }
+                {
                     continue;
                 }
                 let folder = root.join(&name);
@@ -256,7 +273,7 @@ impl Catalog {
     ) -> Result<(), String> {
         self.verify()?;
         for (root, output) in roots(project) {
-            if self.scope.is_some() && output != "DSP" {
+            if self.scope.is_some() && output != "DSP" && self.host_names.is_empty() {
                 continue;
             }
             let mut index = Index {
@@ -270,12 +287,15 @@ impl Catalog {
                 && let Some(raw) = &self.documents[&root.join(INDEX)]
             {
                 let previous: Index = parse(raw, &root.join(INDEX))?;
-                index.directories.extend(
-                    previous
-                        .directories
-                        .into_iter()
-                        .filter(|s| target_id(s) != Some(id)),
-                );
+                index
+                    .directories
+                    .extend(previous.directories.into_iter().filter(|s| {
+                        if output == "DSP" {
+                            target_id(s) != Some(id)
+                        } else {
+                            !self.host_names.contains(s)
+                        }
+                    }));
             }
             for folder in self.groups.iter().filter(|g| g.parent() == Some(root)) {
                 let name = folder.file_name().unwrap().to_str().unwrap().to_owned();

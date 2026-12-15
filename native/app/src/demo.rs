@@ -18,6 +18,7 @@ pub fn project() -> Project {
         counters: IdCounters::default(),
         name: "多板卡 PIL 示例".into(),
         dsp_output: String::new(),
+        build: Default::default(),
         sfun_output: String::new(),
         targets: vec![
             Target {

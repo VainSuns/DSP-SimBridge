@@ -10,6 +10,7 @@ mod dialogs;
 mod file_picker;
 mod generation;
 mod interface;
+mod matlab;
 mod messages;
 mod model;
 mod navigation;

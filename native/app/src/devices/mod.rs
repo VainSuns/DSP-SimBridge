@@ -636,6 +636,7 @@ mod tests {
                 directory.join("dsp").to_str().unwrap(),
             )
             .unwrap(),
+            build: Default::default(),
             sfun_output: crate::project_paths::normalize_path(
                 directory.join("sfun").to_str().unwrap(),
             )

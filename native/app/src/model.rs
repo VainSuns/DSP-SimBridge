@@ -56,6 +56,8 @@ pub struct Project {
     pub name: String,
     pub dsp_output: String,
     pub sfun_output: String,
+    #[serde(default, skip_serializing_if = "crate::matlab::Options::implicit")]
+    pub build: crate::matlab::Options,
     pub targets: Vec<Target>,
     pub algorithms: Vec<Algorithm>,
     pub io_devices: Vec<IoDevice>,
@@ -405,6 +407,7 @@ impl Project {
             counters: IdCounters::default(),
             name: "未命名项目".into(),
             dsp_output: String::new(),
+            build: Default::default(),
             sfun_output: String::new(),
             targets: Vec::new(),
             algorithms: Vec::new(),

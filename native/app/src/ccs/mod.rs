@@ -65,7 +65,7 @@ pub fn name(project: &Project, t: &Target) -> Result<String, String> {
     }
     Ok(name)
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Environment {
     pub id: String,
     pub label: String,

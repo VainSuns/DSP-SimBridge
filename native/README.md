@@ -31,6 +31,10 @@ DSP 和 S-Function 使用两个互不包含的绝对路径。每个输出目录�
 
 使用「项目 → 检查配置」检查项目，通过「项目 → 配置问题」定位字段。编译诊断请在底部构建输出的「问题」页查看。
 
+## MATLAB 和联合构建
+
+在「构建 → 构建设置」中指定 MATLAB 根目录、启动方式和可选的 MinGW 根目录。Windows 版内嵌原生 C++ 客户端，运行时直接加载指定 MATLAB 的 Engine 库。建议先在「会话管理」检查版本和编译器。选择输出目录后可生成并全部构建，或分别编译 DSP 与 S-Function。详细步骤见 [MEX 使用指南](../docs/simulink_mex_user_guide.md) 和 [自动构建需求](../requirements/requirements_matlab_auto_build_v1.0.md)。
+
 ## CCS 工程
 
 菜单栏右侧的构建工具支持选择目标、配置开发环境、生成与构建。C6655 可直接导入 CCS 9.3 或后台编译。详见 [C6655 操作说明](../docs/c6655_integration.md) 和 [需求与验收](../requirements/requirements_ccs_project_generation_v1.0.md)。
@@ -50,6 +54,8 @@ DSP 和 S-Function 使用两个互不包含的绝对路径。每个输出目录�
 外部源码和自定义文件共用更新规则。原文件变化时，未修改的副本自动更新。仅修改副本时默认保留。两边都改动时，写入前必须选择保留或归档并替换。缺少原文件时停止生成。移除自定义文件或更改目标目录后，旧副本可单独选择保留或归档。
 
 ## 构建与核心检查
+
+从源码构建 Windows 工作台需要 x64 MSVC、Windows SDK 和 MATLAB C++ Engine 开发文件。可设置环境变量 `PIL_MATLAB_SDK` 为包含 `extern/include/MatlabEngine.hpp` 的 MATLAB 根目录。未指定时从本机注册的安装目录中按路径排序选择首个可用 SDK。建议使用目标环境中最早的版本构建。客户端随工作台单文件发布，运行时 MATLAB 版本由构建设置独立选择。
 
 PC 核心测试覆盖工程、生成器与 Host 自身功能；Host C 测试需要 PATH 中可用的 GCC。Host 的 SimStruct 替身检查不代表真实 MATLAB/MEX 已通过。DSP 代码只使用 TI 目标工具链检查：F28377D 当前记录为编译检查，完整板级链接依赖用户现有工程；C6655 已有编译链接产物。运行验证由用户在实机完成。
 

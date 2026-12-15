@@ -2231,6 +2231,7 @@ dependencies = [
 name = "pil-workbench"
 version = "5.0.0-alpha.1"
 dependencies = [
+ "cc",
  "eframe",
  "egui",
  "quick-xml 0.41.0",

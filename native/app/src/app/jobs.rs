@@ -11,7 +11,7 @@ pub(super) enum WorkResult {
     CustomFiles(crate::model::Id, Vec<String>),
     Validated(Vec<Issue>, Option<bool>),
     Previewed(crate::output::Preview),
-    Generated(crate::output::CommitReport),
+    Generated(crate::output::CommitReport, bool),
 }
 
 pub(super) struct Work {
@@ -109,7 +109,10 @@ impl SimBridgeApp {
                 self.preview_stale = false;
                 self.generation_report = None;
             }
-            Ok(WorkResult::Generated(report)) => {
+            Ok(WorkResult::Generated(report, cleanup)) => {
+                if report.success && !cleanup {
+                    self.ccs.auto(&self.session.project, self.session.path());
+                }
                 self.generation_report = Some(report);
                 self.preview_stale = true;
                 self.page_states

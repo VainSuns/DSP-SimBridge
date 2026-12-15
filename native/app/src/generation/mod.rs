@@ -262,7 +262,7 @@ pub(super) fn c_type(kind: VariableType, dsp: bool, c6655: bool) -> &'static str
     }
 }
 
-fn target_build(project: &Project, id: Id) -> Result<Build, String> {
+fn target_build(project: &Project, id: Id, host_files: bool) -> Result<Build, String> {
     let mut local = project.clone();
     local.targets.retain(|t| t.id == id);
     local.io_devices.retain(|d| d.target_id == Some(id));
@@ -307,12 +307,36 @@ fn target_build(project: &Project, id: Id) -> Result<Build, String> {
     {
         return Err("目标文件超出工程目录".into());
     }
+    if host_files && !project.sfun_output.is_empty() {
+        for instance in &resolved.instances {
+            let algorithm = local.algorithm(instance.algorithm_id).ok_or("算法不存在")?;
+            let names = Names::new(&algorithm.generated_name)?;
+            host::instance(
+                algorithm,
+                instance,
+                &Path::new(&local.sfun_output).join(names.name),
+                &mut result,
+            )?;
+        }
+    }
     output::validate_targets(&result)?;
     Ok(result)
 }
-pub fn target_preview(project: &Project, id: Id) -> Result<Preview, String> {
-    output::target_preview(project, target_build(project, id)?, id)
+pub fn combined_preview(project: &Project, id: Id) -> Result<Preview, String> {
+    output::target_preview(project, target_build(project, id, true)?, id)
 }
+pub fn combined_commit(
+    project: &Project,
+    id: Id,
+    preview: &Preview,
+) -> Result<CommitReport, String> {
+    output::commit(preview, project, &target_build(project, id, true)?)
+}
+#[cfg(test)]
+pub fn target_preview(project: &Project, id: Id) -> Result<Preview, String> {
+    output::target_preview(project, target_build(project, id, false)?, id)
+}
+#[cfg(test)]
 pub fn target_commit(project: &Project, id: Id, preview: &Preview) -> Result<CommitReport, String> {
-    output::commit(preview, project, &target_build(project, id)?)
+    output::commit(preview, project, &target_build(project, id, false)?)
 }

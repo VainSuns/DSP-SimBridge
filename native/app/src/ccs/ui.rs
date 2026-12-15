@@ -1,4 +1,5 @@
 use super::{runner::*, *};
+use crate::matlab::{self, Choice};
 use crate::{
     model::{Id, Selection},
     output::{Action, Preview},
@@ -15,7 +16,159 @@ use std::{
     time::Duration,
 };
 type Review = (Box<Preview>, Sender<Option<Box<Preview>>>);
+
+#[derive(Default)]
+struct BuildEdit {
+    page: usize,
+    global: matlab::Config,
+    project: matlab::Options,
+    project_scope: bool,
+    names: Vec<String>,
+    selected: String,
+    pending: Option<Receiver<Result<serde_json::Value, String>>>,
+    cancel: Arc<AtomicBool>,
+    release: bool,
+}
+impl BuildEdit {
+    fn panel(
+        &mut self,
+        ui: &mut Ui,
+        owner: isize,
+        service: &matlab::Service,
+        session: &mut serde_json::Value,
+        status: &mut String,
+        out: &Path,
+    ) {
+        use serde_json::json;
+        if self.page == 0 {
+            ui.heading("常规");
+            ui.label("工程生成成功后自动编译");
+            ui.checkbox(&mut self.project.auto_dsp, "DSP");
+            ui.checkbox(&mut self.project.auto_mex, "S-Function");
+            ui.separator();
+            ui.label("CCS 构建参数");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.release, false, "Debug");
+                ui.radio_value(&mut self.release, true, "Release");
+            });
+            return;
+        }
+        if self.page == 5 {
+            ui.heading("输出与清理");
+            ui.label("MEX 产物目录");
+            ui.label(out.display().to_string());
+            ui.label("清理仅处理当前构建目标和所选实例的受管产物。");
+            ui.label("编译失败时保留旧 MEX 并标记过期。");
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.project_scope, false, "全局默认");
+            ui.selectable_value(&mut self.project_scope, true, "当前工程");
+            if self.project_scope {
+                let mut enable = self.project.matlab.is_some();
+                if ui.checkbox(&mut enable, "覆盖全局配置").changed() {
+                    self.project.matlab = enable.then(|| self.global.clone());
+                }
+            }
+        });
+        let editable = !self.project_scope || self.project.matlab.is_some();
+        let c = if self.project_scope {
+            self.project.matlab.as_mut().unwrap_or(&mut self.global)
+        } else {
+            &mut self.global
+        };
+        ui.separator();
+        if self.page == 2 {
+            ui.add_enabled_ui(editable, |ui| {
+                path_field(ui, "MATLAB 根目录", &mut c.root, owner);
+                path_field(ui, "MinGW（可选）", &mut c.mingw, owner);
+                ui.horizontal(|ui| {
+                    ui.label("自动启动");
+                    ui.radio_value(&mut c.desktop, false, "后台");
+                    ui.radio_value(&mut c.desktop, true, "桌面");
+                });
+            });
+            ui.label("使用指定安装目录中的 MATLAB C++ Engine。");
+            ui.label("MinGW 路径仅传给新启动的进程。");
+        } else if self.page == 4 {
+            ui.add_enabled_ui(editable, |ui| {
+                ui.checkbox(&mut c.add_path, "成功后将 mex 目录加入当前 MATLAB 搜索路径");
+                ui.horizontal(|ui| {
+                    ui.label("单次操作超时（秒）");
+                    ui.add(egui::DragValue::new(&mut c.timeout).range(1..=86400));
+                });
+            });
+            ui.label("按源码、头文件、脚本、工具链及产物摘要增量编译。");
+            ui.label("重新构建会忽略缓存。");
+        } else {
+            let mut request = None;
+            ui.label("在已有 MATLAB 中执行 matlab.engine.shareEngine 可供连接。");
+            ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                ui.horizontal(|ui| {
+                    ComboBox::from_id_salt("matlab_sessions")
+                        .selected_text(if self.selected.is_empty() {
+                            "自动选择"
+                        } else {
+                            &self.selected
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.selected, String::new(), "自动选择");
+                            for n in &self.names {
+                                ui.selectable_value(&mut self.selected, n.clone(), n);
+                            }
+                        });
+                    if ui.button("刷新").clicked() {
+                        request = Some(json!({"op":"list"}))
+                    }
+                    if ui.button("连接").clicked() {
+                        request = Some(if self.selected.is_empty() {
+                            json!({"op":"connect"})
+                        } else {
+                            json!({"op":"connect","name":self.selected,"explicit":true})
+                        })
+                    }
+                    if ui.button("断开").clicked() {
+                        request = Some(json!({"op":"disconnect"}))
+                    }
+                });
+            });
+            if let Some(req) = request {
+                let service = service.clone();
+                let cfg = c.clone();
+                let (tx, rx) = mpsc::channel();
+                self.pending = Some(rx);
+                self.cancel = Default::default();
+                let cancel = self.cancel.clone();
+                *status = String::new();
+                std::thread::spawn(move || {
+                    let _ = tx.send(service.request(&cfg, req, &cancel, &|_| {}));
+                });
+            }
+            ui.label(format!(
+                "会话 · {}",
+                session["name"].as_str().unwrap_or("未连接")
+            ));
+            ui.label(format!(
+                "版本 · {}",
+                session["version"].as_str().unwrap_or("—")
+            ));
+            ui.label(format!(
+                "C 编译器 · {}",
+                session["compiler"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("未检测到")
+            ));
+        }
+    }
+}
+
 pub struct Controls {
+    draft: BuildEdit,
+    defaults: matlab::Defaults,
+    service: matlab::Service,
+    out: PathBuf,
+    session: serde_json::Value,
     pub(crate) environments: Vec<Environment>,
     env_index: usize,
     edit: Option<Vec<Environment>>,
@@ -40,6 +193,11 @@ impl Default for Controls {
         let list = load();
         let status = list.as_ref().err().cloned().unwrap_or_default();
         Self {
+            defaults: matlab::Defaults::load().unwrap_or_default(),
+            service: Default::default(),
+            out: Default::default(),
+            session: Default::default(),
+            draft: Default::default(),
             env_index: 0,
             environments: list.unwrap_or_default(),
             edit: None,
@@ -62,6 +220,24 @@ impl Default for Controls {
     }
 }
 fn diagnostic(base: &Path, s: &str) -> Option<(PathBuf, usize)> {
+    // GCC and MSVC refer to the temporary copy; open the corresponding input instead.
+    for suffix in [".c", ".h", ".inc"] {
+        if let Some((file, rest)) = s.split_once(&format!("{suffix}:"))
+            && let Some(n) = rest.split(':').next().and_then(|n| n.parse::<usize>().ok())
+        {
+            let path = PathBuf::from(format!("{}{suffix}", file.trim()));
+            return Some((base.join(path.file_name()?), n));
+        }
+        if let Some((file, rest)) = s.split_once(&format!("{suffix}("))
+            && let Some(n) = rest
+                .split([')', ','])
+                .next()
+                .and_then(|n| n.parse::<usize>().ok())
+        {
+            let path = PathBuf::from(format!("{}{suffix}", file.trim()));
+            return Some((base.join(path.file_name()?), n));
+        }
+    }
     let (file, rest) = s.trim().strip_prefix('"')?.split_once("\", line ")?;
     let line = rest.split(':').next()?.parse().ok()?;
     Some((base.join(file), line))
@@ -116,6 +292,24 @@ impl Controls {
         ctx.request_repaint_after(Duration::from_millis(100));
         loop {
             match self.rx.as_ref().unwrap().try_recv() {
+                Ok(Event::MatlabLine(src, s)) => {
+                    if s.contains("error:") || s.contains("warning:") || s.contains("error C") {
+                        self.problems.push((src, s.clone()));
+                    }
+                    self.log.push_str(&format!("[MATLAB] {s}\n"));
+                }
+                Ok(Event::Session(v)) => {
+                    self.session = v;
+                }
+                Ok(Event::MatlabResult(name, r, time, root)) => {
+                    let label = r.unwrap_or_else(|e| {
+                        self.problems.push((root.clone(), format!("{name} · {e}")));
+                        format!("失败 · {e}")
+                    });
+                    let line = format!("[MATLAB] {name}   {:.1} s   {label}", time.as_secs_f32());
+                    self.log.push_str(&format!("{line}\n"));
+                    self.results.push((line, root));
+                }
                 Ok(Event::Started(dir)) => self.active = dir,
                 Ok(Event::Line(s)) => {
                     let lower = s.to_ascii_lowercase();
@@ -133,6 +327,7 @@ impl Controls {
                         self.counts[i] += 1;
                         self.problems.push((self.active.clone(), s.clone()));
                     }
+                    self.log.push_str("[DSP] ");
                     self.log.push_str(&s);
                     self.log.push('\n');
                 }
@@ -155,7 +350,7 @@ impl Controls {
                         self.counts[0],
                         self.counts[1]
                     );
-                    self.log.push_str(&format!("{line}\n"));
+                    self.log.push_str(&format!("[DSP] {line}\n"));
                     self.results.push((line, root));
                     self.counts = [0; 2];
                 }
@@ -169,7 +364,19 @@ impl Controls {
             }
         }
     }
-    fn start(&mut self, p: &Project, ids: Vec<Id>, mode: Mode) {
+    pub fn auto(&mut self, p: &Project, path: Option<&Path>) {
+        self.out = matlab::directory(path, p);
+        if let Some(choice) = Job::automatic(p) {
+            self.start(
+                p,
+                p.targets.iter().map(|t| t.id).collect(),
+                Mode::Build,
+                choice,
+                None,
+            );
+        }
+    }
+    fn start(&mut self, p: &Project, ids: Vec<Id>, mode: Mode, choice: Choice, one: Option<Id>) {
         self.log.clear();
         self.results.clear();
         self.problems.clear();
@@ -180,14 +387,25 @@ impl Controls {
         self.rx = Some(rx);
         self.stop = Default::default();
         let job = Job {
-            tx,
+            tx: tx.clone(),
             stop: self.stop.clone(),
             release: self.release,
             mode,
             home: data(),
         };
+        let batch = matlab::Batch {
+            tx,
+            stop: self.stop.clone(),
+            config: p
+                .build
+                .matlab
+                .clone()
+                .unwrap_or_else(|| self.defaults.config.clone()),
+            service: self.service.clone(),
+            out: self.out.clone(),
+        };
         let project = p.clone();
-        std::thread::spawn(move || job.run(&project, &ids));
+        std::thread::spawn(move || job.schedule(project, ids, batch, choice, one));
     }
     pub fn toolbar(
         &mut self,
@@ -196,8 +414,10 @@ impl Controls {
         s: Selection,
         owner: isize,
         blocked: bool,
+        file: Option<&Path>,
     ) -> bool {
         let mut changed = false;
+        self.out = matlab::directory(file, p);
         let busy = self.busy();
         let compact = ui.available_width() < 620.;
         let width = if compact { 440. } else { 484. };
@@ -252,36 +472,76 @@ impl Controls {
                 });
             let enabled = !ids.is_empty() && self.edit.is_none();
             let mut action = None;
+            let choice = self.defaults.choice;
             if ui
                 .add_enabled(
                     enabled,
                     widgets::primary_button((
                         icons::toolbar_glyph(icons::FILE_OUTPUT),
-                        "生成并编译",
+                        choice.label(),
                     )),
                 )
                 .clicked()
             {
-                action = Some(Mode::Both)
+                action = Some((Mode::Build, choice, None))
             }
             ui.menu_button("构建", |ui| {
                 widgets::context_menu_style(ui);
+                for kind in [Choice::All, Choice::Dsp, Choice::Mex] {
+                    if ui
+                        .add_enabled(
+                            enabled,
+                            widgets::context_menu_button(icons::CPU, kind.label()),
+                        )
+                        .clicked()
+                    {
+                        action = Some((Mode::Build, kind, None));
+                        ui.close();
+                    }
+                }
+                if let Selection::Algorithm(a) = s
+                    && ui
+                        .add_enabled(
+                            id.is_some(),
+                            widgets::context_menu_button(icons::CPU, "编译当前 S-Function"),
+                        )
+                        .clicked()
+                {
+                    action = Some((Mode::Build, Choice::Mex, Some(a)));
+                    ui.close();
+                }
+                ui.separator();
                 for (label, icon, mode) in [
                     ("生成工程", icons::FILE_CODE, Mode::Generate),
-                    ("增量编译", icons::CPU, Mode::Build),
+                    ("生成并全部构建", icons::FILE_OUTPUT, Mode::Both),
                     ("重新构建", icons::REFRESH, Mode::Rebuild),
                     ("清理构建产物", icons::DELETE, Mode::Clean),
-                    ("重建工作空间", icons::FOLDER, Mode::Reset),
+                    ("重建 CCS 工作空间", icons::FOLDER, Mode::Reset),
                 ] {
                     if ui
                         .add_enabled(enabled, widgets::context_menu_button(icon, label))
                         .clicked()
                     {
-                        action = Some(mode);
+                        action = Some((
+                            mode,
+                            match mode {
+                                Mode::Reset | Mode::Generate => Choice::Dsp,
+                                Mode::Both => Choice::All,
+                                _ => choice,
+                            },
+                            None,
+                        ));
                         ui.close();
                     }
                 }
                 ui.separator();
+                if ui
+                    .add(widgets::context_menu_button(icons::SETTINGS, "构建设置…"))
+                    .clicked()
+                {
+                    self.open_settings(p);
+                    ui.close();
+                }
                 if ui
                     .add(widgets::context_menu_button(
                         icons::FOLDER_OPEN,
@@ -294,13 +554,47 @@ impl Controls {
                     ui.close();
                 }
             });
-            if let Some(mode) = action {
-                if p.dsp_output.is_empty() {
-                    changed = choose_directory(p, owner);
+            if let Some((mode, choice, one)) = action {
+                if (mode == Mode::Both
+                    || mode == Mode::Generate && p.build.auto_mex
+                    || choice == Choice::Mex && mode != Mode::Clean)
+                    && p.sfun_output.is_empty()
+                {
+                    let Ok(Some(path)) = crate::file_picker::directory(owner) else {
+                        return;
+                    };
+                    let Ok(path) = crate::project_paths::normalize_path(&path.to_string_lossy())
+                    else {
+                        return;
+                    };
+                    p.sfun_output = path;
+                    self.out = matlab::directory(file, p);
+                    changed = true;
                 }
-                if !p.dsp_output.is_empty() {
-                    self.start(p, ids, mode);
+                if choice != Choice::Mex && p.dsp_output.is_empty() && mode != Mode::Clean {
+                    let chosen = choose_directory(p, owner);
+                    changed |= chosen;
+                    if !chosen && (choice == Choice::Dsp || mode == Mode::Both) {
+                        return;
+                    }
                 }
+                if mode == Mode::Build && self.defaults.choice != choice {
+                    self.defaults.choice = choice;
+                    if let Err(e) = self.defaults.save() {
+                        self.status = e;
+                    }
+                }
+                self.start(
+                    p,
+                    if one.is_some() {
+                        id.into_iter().collect()
+                    } else {
+                        ids
+                    },
+                    mode,
+                    choice,
+                    one,
+                );
             }
         });
         if busy {
@@ -313,10 +607,10 @@ impl Controls {
                 !blocked,
                 widgets::icon_button(icons::SETTINGS, if compact { "" } else { "设置" }),
             )
-            .on_hover_text("全局设置 · DSP 开发环境")
+            .on_hover_text("构建设置 · CCS 与 MATLAB")
             .clicked()
         {
-            self.open_settings();
+            self.open_settings(p);
         }
         if ui
             .add(
@@ -330,15 +624,22 @@ impl Controls {
         }
         changed
     }
-    pub fn open_settings(&mut self) {
+    fn open_settings(&mut self, p: &Project) {
+        self.draft = BuildEdit {
+            global: self.defaults.config.clone(),
+            project: p.build.clone(),
+            project_scope: p.build.matlab.is_some(),
+            release: self.release,
+            ..Default::default()
+        };
         self.edit = Some(self.environments.clone());
         self.status.clear();
     }
     pub fn settings_open(&self) -> bool {
         self.edit.is_some()
     }
-    pub fn dialogs(&mut self, ui: &mut Ui, owner: isize) {
-        self.settings(ui.ctx(), owner);
+    pub fn dialogs(&mut self, ui: &mut Ui, owner: isize, p: &mut Project) {
+        self.settings(ui.ctx(), owner, p);
         if self.review.is_some() {
             self.conflicts(ui.ctx())
         }
@@ -374,7 +675,45 @@ impl Controls {
             }
         }
     }
-    fn settings(&mut self, ctx: &egui::Context, owner: isize) {
+    fn settings(&mut self, ctx: &egui::Context, owner: isize, p: &mut Project) {
+        if let Some(rx) = &self.draft.pending {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                response => {
+                    self.draft.pending = None;
+                    self.status.clear();
+                    match response.unwrap_or_else(|_| Err("会话连接中断".into())) {
+                        Err(e) => {
+                            self.status = e;
+                            self.session = Default::default();
+                        }
+                        Ok(v) if v["names"].is_array() => {
+                            self.draft.names =
+                                serde_json::from_value(v["names"].clone()).unwrap_or_default();
+                            if !self
+                                .draft
+                                .names
+                                .iter()
+                                .any(|n| Some(n.as_str()) == self.session["name"].as_str())
+                            {
+                                self.session = Default::default();
+                            }
+                            if !self.draft.names.contains(&self.draft.selected) {
+                                self.draft.selected.clear();
+                            }
+                        }
+                        Ok(v) => {
+                            if v["name"].is_null() {
+                                self.draft.names.clear();
+                                self.draft.selected.clear();
+                            }
+                            self.session = v;
+                        }
+                    }
+                }
+            }
+        }
         let Some(list) = &mut self.edit else { return };
         let mut close = false;
         let mut apply = false;
@@ -390,8 +729,11 @@ impl Controls {
                     (ctx.content_rect().height() - 96.).clamp(340., 494.),
                 );
                 ui.set_width(size.x);
-                ui.label(egui::RichText::new("全局设置").size(20.).strong());
-                ui.colored_label(theme::MUTED, "开发环境在本机所有项目间共享");
+                ui.label(egui::RichText::new("构建设置").size(20.).strong());
+                ui.colored_label(
+                    theme::MUTED,
+                    "全局设置保存在本机，工程覆盖和自动编译选项随工程保存",
+                );
                 ui.add_space(6.);
                 ui.separator();
                 ui.add_space(8.);
@@ -406,11 +748,35 @@ impl Controls {
                             |ui| {
                                 ui.set_width(158.);
                                 ui.set_min_height(height);
-                                ui.colored_label(theme::MUTED, "开发环境");
+                                for (i, title) in [
+                                    "常规",
+                                    "CCS · 工具链",
+                                    "MATLAB · 环境",
+                                    "会话管理",
+                                    "MEX 编译",
+                                    "输出与清理",
+                                ]
+                                .iter()
+                                .enumerate()
+                                {
+                                    if widgets::navigation_row(
+                                        ui,
+                                        self.draft.page == i,
+                                        (icons::toolbar_glyph(icons::SETTINGS), *title),
+                                    )
+                                    .clicked()
+                                    {
+                                        self.draft.page = i;
+                                    }
+                                }
+                                if self.draft.page != 1 {
+                                    return;
+                                }
+                                ui.separator();
                                 ui.add_space(4.);
                                 egui::ScrollArea::vertical()
                                     .id_salt("env_list")
-                                    .max_height(height - 74.)
+                                    .max_height((height - 248.).max(48.))
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
                                         for (i, e) in list.iter().enumerate() {
@@ -455,6 +821,22 @@ impl Controls {
                         ui.add_space(10.);
                         ui.vertical(|ui| {
                             ui.set_width(ui.available_width());
+                            if self.draft.page != 1 {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("build-settings")
+                                    .max_height(height)
+                                    .show(ui, |ui| {
+                                        self.draft.panel(
+                                            ui,
+                                            owner,
+                                            &self.service,
+                                            &mut self.session,
+                                            &mut self.status,
+                                            &self.out,
+                                        );
+                                    });
+                                return;
+                            }
                             ui.label(
                                 egui::RichText::new("DSP 工具链")
                                     .heading()
@@ -582,21 +964,45 @@ impl Controls {
                     });
                 });
             });
-        if apply {
+        if apply && self.draft.pending.is_none() {
             let mut names = BTreeSet::new();
-            let validation = list.iter().enumerate().find_map(|(i, e)| {
-                if !names.insert(e.label.trim()) {
-                    Some((i, "环境名称重复".to_string()))
-                } else {
-                    e.check().err().map(|msg| (i, msg))
-                }
-            });
-            if let Some((i, msg)) = validation {
+            let validation = (self.environments != *list)
+                .then(|| {
+                    list.iter().enumerate().find_map(|(i, e)| {
+                        if !names.insert(e.label.trim()) {
+                            Some((i, "环境名称重复".to_string()))
+                        } else {
+                            e.check().err().map(|msg| (i, msg))
+                        }
+                    })
+                })
+                .flatten();
+            let config_error = [Some(&self.draft.global), self.draft.project.matlab.as_ref()]
+                .into_iter()
+                .flatten()
+                .filter(|c| !c.root.as_os_str().is_empty())
+                .find_map(|c| c.validate().err());
+            if let Some(e) = config_error {
+                self.status = e;
+                self.draft.page = 2;
+            } else if let Some((i, msg)) = validation {
+                self.draft.page = 1;
                 self.env_index = i;
                 self.status = msg
             } else {
-                match save(list) {
+                let mut next = self.defaults.clone();
+                next.config = self.draft.global.clone();
+                match (if self.environments != *list {
+                    save(list)
+                } else {
+                    Ok(())
+                })
+                .and_then(|_| next.save())
+                {
                     Ok(()) => {
+                        self.defaults = next;
+                        self.release = self.draft.release;
+                        p.build = self.draft.project.clone();
                         self.environments = list.clone();
                         close = true
                     }
@@ -604,7 +1010,11 @@ impl Controls {
                 }
             }
         }
+        if self.draft.pending.is_some() {
+            self.status = "正在处理 MATLAB 会话…".into();
+        }
         if close || modal.should_close() {
+            self.draft.cancel.store(true, Ordering::Relaxed);
             self.edit = None;
             self.status.clear();
         }
@@ -780,6 +1190,14 @@ mod tests {
     #[test]
     fn compiler_location() {
         let base = Path::new("target_2/Debug");
+        assert_eq!(
+            diagnostic(base, "temp/f.c:12:4: error: failed"),
+            Some((base.join("f.c"), 12))
+        );
+        assert_eq!(
+            diagnostic(base, "temp/f.h(7): error C0001"),
+            Some((base.join("f.h"), 7))
+        );
         assert_eq!(
             diagnostic(base, r#""../core/pil.c", line 15: error #20: failed"#),
             Some((base.join("../core/pil.c"), 15))

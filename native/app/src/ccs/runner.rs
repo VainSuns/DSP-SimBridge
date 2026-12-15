@@ -1,4 +1,5 @@
 use super::*;
+use crate::matlab::{Batch, Choice};
 use crate::{
     generation,
     model::{Id, TargetKind},
@@ -26,6 +27,9 @@ pub enum Mode {
     Reset,
 }
 pub enum Event {
+    MatlabLine(PathBuf, String),
+    MatlabResult(String, Result<String, String>, Duration, PathBuf),
+    Session(serde_json::Value),
     Started(PathBuf),
     Line(String),
     Review(Box<Preview>, Sender<Option<Box<Preview>>>),
@@ -45,6 +49,50 @@ fn hash(s: &str) -> String {
     format!("{:x}", Sha256::digest(s.as_bytes()))[..16].into()
 }
 impl Job {
+    pub fn automatic(p: &Project) -> Option<Choice> {
+        match (p.build.auto_dsp, p.build.auto_mex) {
+            (true, true) => Some(Choice::All),
+            (true, false) => Some(Choice::Dsp),
+            (false, true) => Some(Choice::Mex),
+            _ => None,
+        }
+    }
+
+    pub fn schedule(
+        self,
+        project: Project,
+        mut ids: Vec<Id>,
+        batch: Batch,
+        mut choice: Choice,
+        one: Option<Id>,
+    ) {
+        let mut job = self;
+        let mode = job.mode;
+
+        if matches!(mode, Mode::Generate | Mode::Both) {
+            job.mode = Mode::Generate;
+            ids = job.run(&project, &ids);
+            if ids.is_empty() {
+                return;
+            }
+            if mode == Mode::Generate {
+                let Some(automatic) = Self::automatic(&project) else {
+                    return;
+                };
+                choice = automatic;
+            }
+            job.mode = Mode::Build;
+        }
+        std::thread::scope(|scope| {
+            if choice != Choice::Dsp {
+                scope.spawn(|| batch.run(&project, &ids, one, job.mode));
+            }
+            if choice != Choice::Mex {
+                job.run(&project, &ids);
+            }
+        });
+    }
+
     fn line(&self, s: impl Into<String>) {
         let _ = self.tx.send(Event::Line(s.into()));
     }
@@ -56,7 +104,7 @@ impl Job {
         }
     }
     fn generate(&self, p: &Project, id: Id) -> Result<(), String> {
-        let mut review = Box::new(generation::target_preview(p, id)?);
+        let mut review = Box::new(generation::combined_preview(p, id)?);
         if !review.adoption().is_empty()
             || !review.unknown().is_empty()
             || review.files.iter().any(|f| f.action == Action::Decide)
@@ -78,7 +126,7 @@ impl Job {
             }
         }
         self.check()?;
-        let report = generation::target_commit(p, id, &review)?;
+        let report = generation::combined_commit(p, id, &review)?;
         if !report.success {
             return Err(report
                 .files
@@ -175,9 +223,6 @@ impl Job {
             .map_err(io)?;
         lock.try_lock().map_err(|_| "此目标正在构建")?;
         if gen_files {
-            if supported {
-                resolve(&t.ccs)?;
-            }
             self.generate(p, id)?;
             if !supported {
                 return Ok("已生成源码 · 跳过 CCS".into());
@@ -277,7 +322,8 @@ impl Job {
         }
         Ok(out.display().to_string())
     }
-    pub fn run(&self, p: &Project, ids: &[Id]) {
+    pub fn run(&self, p: &Project, ids: &[Id]) -> Vec<Id> {
+        let mut completed = Vec::new();
         for &id in ids {
             if self.check().is_err() {
                 break;
@@ -291,10 +337,14 @@ impl Job {
             })));
             self.line(format!("──── Target {id} · {:?} ────", self.mode));
             let result = self.target(p, id, &root);
+            if result.is_ok() {
+                completed.push(id);
+            }
             let _ = self
                 .tx
                 .send(Event::Result(id, result, start.elapsed(), root));
         }
+        completed
     }
 }
 
@@ -360,10 +410,10 @@ mod tests {
             job.mode = mode;
             let result = job.target(&p, 2, &tmp.join("dsp/target_2"));
             if mode == Mode::Both {
-                let review = generation::target_preview(&p, 2).unwrap();
+                let review = generation::combined_preview(&p, 2).unwrap();
                 assert!(review.unknown().is_empty(), "{:?}", review.unknown());
                 assert!(!review.files.iter().any(|f| f.action == Action::Decide));
-                assert!(generation::target_commit(&p, 2, &review).unwrap().success);
+                assert!(generation::combined_commit(&p, 2, &review).unwrap().success);
             }
             if mode == Mode::Rebuild && result.is_ok() {
                 let dir = tmp
@@ -385,5 +435,58 @@ mod tests {
             println!("{result:?}");
             assert!(result.is_ok())
         }
+    }
+
+    #[test]
+    #[ignore = "Requires CCS 9.3, Processor SDK C665x and MATLAB"]
+    fn joint_build_smoke() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = crate::demo::project();
+        p.dsp_output = dir.path().join("dsp").display().to_string();
+        p.sfun_output = dir.path().join("sfun").display().to_string();
+        p.build.auto_dsp = true;
+        p.build.auto_mex = true;
+        let (tx, rx) = mpsc::channel();
+        let job = Job {
+            tx: tx.clone(),
+            stop: Default::default(),
+            mode: Mode::Generate,
+            release: false,
+            home: dir.path().join("work"),
+        };
+        let batch = Batch {
+            tx,
+            stop: job.stop.clone(),
+            service: Default::default(),
+            config: crate::matlab::Config {
+                root: std::env::var("PIL_MATLAB_ROOT").unwrap().into(),
+                mingw: std::env::var("MW_MINGW64_LOC").unwrap_or_default().into(),
+                ..Default::default()
+            },
+            out: dir.path().join("mex"),
+        };
+        let name = name(&p, p.target(2).unwrap()).unwrap();
+        let mex = p
+            .algorithms
+            .iter()
+            .filter(|a| p.device_for(a).unwrap().target_id == Some(2))
+            .map(|a| batch.out.join(format!("{}_sfun.mexw64", a.generated_name)))
+            .collect::<Vec<_>>();
+        job.schedule(p, vec![2], batch, Choice::Dsp, None);
+        for e in rx.try_iter() {
+            match e {
+                Event::Result(_, r, ..) | Event::MatlabResult(_, r, ..) => {
+                    println!("{}", r.unwrap())
+                }
+                Event::Line(s) => println!("{s}"),
+                _ => (),
+            }
+        }
+        assert!(
+            dir.path()
+                .join(format!("dsp/target_2/Debug/{name}.out"))
+                .is_file()
+        );
+        assert!(!mex.is_empty() && mex.iter().all(|f| f.is_file()));
     }
 }

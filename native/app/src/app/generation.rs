@@ -42,7 +42,8 @@ impl SimBridgeApp {
             return;
         }
         self.spawn_work(ctx, move || {
-            crate::generation::commit(&preview, &project).map(WorkResult::Generated)
+            crate::generation::commit(&preview, &project)
+                .map(|r| WorkResult::Generated(r, preview.cleanup()))
         });
     }
 }

@@ -273,3 +273,25 @@ fn scoped_generation_requires_adoption_and_preserves_host() {
     assert_eq!(fs::read(root.join(".project")).unwrap(), b"user");
     assert!(!Path::new(&p.sfun_output).exists());
 }
+
+#[test]
+fn combined_scope_preserves_other_targets_and_host_manifests() {
+    let (_tmp, p) = super::tests::fixture();
+    for id in [1, 2, 3, 1] {
+        let preview = combined_preview(&p, id).unwrap();
+        assert!(
+            preview
+                .files
+                .iter()
+                .any(|f| f.candidate.path.extension().is_some_and(|x| x == "m"))
+        );
+        assert!(combined_commit(&p, id, &preview).unwrap().success);
+    }
+    let full = preview(&p).unwrap();
+    assert!(full.adoption().is_empty());
+    assert!(
+        full.files
+            .iter()
+            .all(|f| matches!(f.action, Action::Skip | Action::Keep))
+    );
+}

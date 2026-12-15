@@ -286,6 +286,7 @@ mod tests {
             },
             name: "未完成项目".into(),
             dsp_output: String::new(),
+            build: Default::default(),
             sfun_output: String::new(),
             targets: vec![target, second_target],
             algorithms: vec![algorithm],

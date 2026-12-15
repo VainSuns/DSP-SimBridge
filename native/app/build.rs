@@ -11,6 +11,7 @@ fn main() {
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    matlab_client(&out_dir);
     let binary_name = env!("CARGO_PKG_NAME");
     let version = env!("CARGO_PKG_VERSION");
     let major = env!("CARGO_PKG_VERSION_MAJOR");
@@ -64,4 +65,65 @@ fn sdk_resource_compiler() -> Option<PathBuf> {
         .map(|version| version.path().join("x64/rc.exe"))
         .filter(|path| path.is_file())
         .max()
+}
+
+// Build the embedded engine client against the oldest installed SDK unless explicitly pinned.
+fn matlab_client(out: &std::path::Path) {
+    println!("cargo:rerun-if-changed=src/matlab/client.cpp");
+    println!("cargo:rerun-if-env-changed=PIL_MATLAB_SDK");
+    let root = env::var_os("PIL_MATLAB_SDK")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let installations = Command::new("reg.exe")
+                .args([
+                    "query",
+                    r"HKLM\SOFTWARE\MathWorks\MATLAB",
+                    "/s",
+                    "/v",
+                    "MATLABROOT",
+                ])
+                .output()
+                .ok()?;
+            let mut paths = String::from_utf8_lossy(&installations.stdout)
+                .lines()
+                .filter_map(|line| {
+                    line.split_once("REG_SZ")
+                        .map(|(_, p)| PathBuf::from(p.trim()))
+                })
+                .filter(|p| p.join("extern/include/MatlabEngine.hpp").is_file())
+                .collect::<Vec<_>>();
+            paths.sort();
+            paths.into_iter().next()
+        })
+        .expect("Set PIL_MATLAB_SDK to the MATLAB installation root containing extern/include");
+    let lib = root.join("extern/lib/win64/microsoft");
+    let compiler = cc::Build::new().cpp(true).get_compiler();
+    assert!(
+        compiler.is_like_msvc(),
+        "Build the MATLAB client with x64 MSVC"
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("extern/include/MatlabEngine.hpp").display()
+    );
+    let status = compiler
+        .to_command()
+        .args([
+            "/nologo",
+            "/EHsc",
+            "/std:c++17",
+            "/MD",
+            "/O2",
+            "/utf-8",
+            "/I",
+        ])
+        .arg(root.join("extern/include"))
+        .arg("src/matlab/client.cpp")
+        .arg(format!("/Fo{}", out.join("client.obj").display()))
+        .arg(format!("/Fe{}", out.join("pil-engine.exe").display()))
+        .arg(lib.join("libMatlabEngine.lib"))
+        .arg(lib.join("libMatlabDataArray.lib"))
+        .status()
+        .expect("MSVC compiler");
+    assert!(status.success(), "MATLAB C++ Engine client build failed");
 }
