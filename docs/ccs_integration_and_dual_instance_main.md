@@ -1,6 +1,21 @@
 # F28377D 的 CCS 集成与双实例入口
 
-将 PIL Workbench V5 生成的 F28377D 源码加入现有 CPU1 板级 CCS 工程。W5300/TCP、W5300/UDP 和 SCI 按板卡实际使用的 IoDevice 生成。C6655 固件参见 [CCS 手动编译](c6655_integration.md)。
+PIL Workbench V5 默认生成独立的 CPU1 RAM 工程，也可只生成源码并集成到已有工程。W5300/TCP、W5300/UDP 和 SCI 按板卡实际使用的 IoDevice 生成。C6655 固件参见 [C6655 构建说明](c6655_integration.md)。
+
+## 快速构建
+
+1. 打开构建设置，在开发环境中选择 F28377D。CCS 根目录应包含 `ccs/eclipse/eclipsec.exe`，C2000Ware 根目录应包含 `device_support/f2837xd`。已验证的组合为 CCS 12.7、C2000 CGT 22.6.1.LTS、C2000Ware 5.04.00.00。
+2. 在板卡页启用「生成 CCS 工程文件」，选择开发环境和 ABI。目标为 F28377D CPU1，内置板级实现假定 20 MHz 外部晶振和 200 MHz 系统时钟。不同硬件请在板级源码页提供匹配的 `void Board_Init(void)`。
+3. 配置算法和通信，设置 DSP 输出目录，选择 Debug 或 Release，执行「生成并全部构建」。只编译 DSP 时可先「生成工程」再「编译 DSP」。产物位于 `target_<id>/Debug/` 或 `target_<id>/Release/`，包括工程同名的 .out 与 .map。两种构建配置均在 RAM 运行，Release 使用 -O2。
+4. 切换 ABI 或开发环境时，重新生成并核对 CCS 元数据的替换提示，再重新构建。手工改动过的工程配置会进入冲突确认流程。SDK 文件是外部链接，迁移机器后需重新关联本机环境并重新生成。
+
+### 启动与内存
+
+- 独立工程包含 .project、.ccsproject、.cproject、`linker/ram.cmd`、`project/ram_start.c`、`board/f28377d_board.c` 及 `main.c`。TI 的启动汇编、寄存器定义和设备初始化源码由工程链接到 C2000Ware。不要重复加入 SDK 自带的 RAM 主链接文件。
+- 仅用于 CPU1 独占 GS0～GS15 的场景。加载前须确保 CPU2 未占用共享 RAM。运行库调用 `_system_pre_init`，在 C 数据初始化前配置并检查所有 GS 块归属，不清空已加载的内容。若归属锁定且无法切换，启动会停在检查处。
+- GS0～GS7 优先用于代码和常量，GS8～GS15 优先用于全局数据，允许大段使用其他可用区域。D1 用于栈，M1 用于堆。保留引导区域以及 M1 和 GS15 末尾各 8 个字。使用 .map 核对实际分配，单个大数组仍需连续空间。
+- `main` 依次执行 `Board_Init`、自定义文件中选定的初始化函数、`Pil_PlatformInit`、各实例的 `Pil_Init`，然后轮询 `Pil_Run`。自定义函数返回非零或平台初始化失败时不进入轮询。
+- 已有 CPU1 工程可关闭「生成 CCS 工程文件」，保留源码输出。此时工作台跳过该目标的 CCS 编译，入口、板级初始化、自定义函数调用、启动和链接布局由已有工程负责。建议单独使用一个干净的输出目录，避免旧入口或旧链接文件参与构建。
 
 ## 1. 生成输出与编译边界
 
@@ -18,7 +33,7 @@
   instances/<internal_name>/
 ~~~
 
-以本次生成的 `sources.json` 加入 C 源文件，按 `compiler.opt` 设置 ABI 和包含路径。每个公共源文件只加入一次。旧输出可能留在磁盘上，使用本次清单可避免编入旧实例或同名核心文件。
+手动集成时，以本次生成的 `sources.json` 加入 C 源文件，按 `compiler.opt` 设置 ABI 和包含路径。每个公共源文件只加入一次。旧输出可能留在磁盘上，使用本次清单可避免编入旧实例或同名核心文件。
 
 公共 DSP 文件始终存在：
 
@@ -103,7 +118,7 @@ instances/<internal_name>/<internal_name>_io.c
 手动导入时由用户提供实现，生成器仍然输出接口头文件、实例配置和 I/O 文件。
 自定义文件按板卡复制到指定目录。请结合 `sources.json` 核对编译源文件，避免同时编译原件与副本。
 
-## 2. CCS 工程设置
+## 2. 手动集成的 CCS 工程设置
 
 按目标板和 TI 编译器版本设置 C28x 编译选项、链接命令文件和启动代码。
 生成输出的公共 include 根为：
@@ -125,7 +140,7 @@ support/bitfield 头文件与库，并确保 F28x_Project.h 和对应外设寄�
 
 V5 使用 DSP Core API 3。CCS 工程的 EABI/COFFABI 设置须与该 Target 一致。升级旧工程时整体重新生成并编译 DSP 文件。
 
-## 3. main 的调用顺序
+## 3. 手动集成的 main 示例
 
 平台初始化只调用一次，且必须在任何实例运行前完成。典型结构为：
 

@@ -47,3 +47,19 @@ pub static ALGORITHM: Catalog = Catalog {
     },
     others: &[],
 };
+
+pub static F28377D_BOARD: Catalog = Catalog {
+    default: Builtin {
+        id: "f28377d_cpu1",
+        label: "F28377D CPU1 · 200 MHz",
+        template: include_str!("../../../../dsp/targets/f28377d/board/f28377d_board.c"),
+    },
+    others: &[],
+};
+
+pub fn board(kind: crate::model::TargetKind) -> &'static Catalog {
+    match kind {
+        crate::model::TargetKind::C6655 => &C6655_BOARD,
+        crate::model::TargetKind::F28377D => &F28377D_BOARD,
+    }
+}

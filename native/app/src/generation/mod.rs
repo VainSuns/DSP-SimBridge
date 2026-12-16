@@ -5,6 +5,7 @@ mod dsp;
 mod dsp_instance;
 mod dsp_project;
 mod dsp_wire;
+mod f28377d;
 mod host;
 #[cfg(test)]
 mod host_semantics_tests;

@@ -24,6 +24,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
             .map(|a| list::Row {
                 id: a.id,
                 name: &a.name,
+                catalog: &builtins::ALGORITHM,
                 source: &a.source,
             })
             .collect::<Vec<_>>();
@@ -31,7 +32,6 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
             ui,
             "算法",
             &rows,
-            &builtins::ALGORITHM,
             &mut state.source_algorithm,
             state.focus_field.is_some(),
         );
@@ -58,23 +58,22 @@ pub fn board(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mu
         let rows = project
             .targets
             .iter()
-            .filter(|t| t.kind == TargetKind::C6655)
             .map(|t| list::Row {
                 id: t.id,
                 name: &t.name,
+                catalog: builtins::board(t.kind),
                 source: &t.board_source,
             })
             .collect::<Vec<_>>();
         if rows.is_empty() {
-            fields::icon_heading(ui, icons::CIRCUIT_BOARD, "尚无 C6655 板卡");
-            ui.weak("在项目树中添加 C6655 板卡后，可在这里配置板级源码。");
+            fields::icon_heading(ui, icons::CIRCUIT_BOARD, "尚无板卡");
+            ui.weak("在项目树中添加板卡后，可在这里配置板级源码。");
             return;
         }
         list::show(
             ui,
             "板卡",
             &rows,
-            &builtins::C6655_BOARD,
             &mut state.source_target,
             state.focus_field.is_some(),
         );
@@ -84,10 +83,15 @@ pub fn board(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mu
             .find(|t| Some(t.id) == state.source_target)
         {
             fields::icon_heading(ui, icons::CIRCUIT_BOARD, &t.name);
+            if t.kind == TargetKind::F28377D {
+                ui.weak(
+                    "CPU1 RAM · 板级源码须实现 void Board_Init(void)，默认使用 20 MHz 外部晶振。",
+                );
+            }
             editor(
                 ui,
                 &mut t.board_source,
-                &builtins::C6655_BOARD,
+                builtins::board(t.kind),
                 PageRequest::BrowseBoard(t.id),
                 state,
                 out,

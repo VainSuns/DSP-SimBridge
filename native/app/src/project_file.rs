@@ -145,9 +145,6 @@ fn validate_structure(project: &Project) -> Result<(), String> {
         if (target.kind == TargetKind::C6655) != target.c6655.is_some() {
             return Err(format!("板卡“{}”的芯片型号与配置不符。", target.name));
         }
-        if target.kind != TargetKind::C6655 && !target.board_source.is_default() {
-            return Err("此板卡不支持板级源码配置。".into());
-        }
         check_stored_path(&target.board_source.path, "板级源码路径")?;
         for file in &target.custom_files {
             check_stored_path(&file.source_path, "自定义文件路径")?;

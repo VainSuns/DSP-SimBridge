@@ -106,45 +106,33 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                 }
             });
         });
-        let custom = board.kind == TargetKind::C6655;
-        if custom {
-            ui.weak("板级初始化后、BIOS_start 前按列表顺序调用。int 返回非零时停止启动。");
-        }
+        ui.weak(if board.kind == TargetKind::C6655 {
+            "板级初始化后、BIOS_start 前按列表顺序调用。int 返回非零时停止启动。"
+        } else {
+            "Board_Init 后、Pil_PlatformInit 前按列表顺序调用。int 返回非零时停止启动。"
+        });
         if count == 0 {
             ui.add_space(4.);
             ui.weak("此板卡尚无自定义文件。可一次添加多个 .c 和 .h 文件。");
             return;
         }
         egui::ScrollArea::horizontal().show(ui, |ui| {
-            let key = ui.make_persistent_id(("custom-columns", custom));
-            let operations = if custom { 96. } else { 48. };
-            let minimum = [88., 100., 108., if custom { 120. } else { 0. }];
+            let key = ui.make_persistent_id("custom-columns");
+            let operations = 96.;
+            let minimum = [88., 100., 108., 120.];
             let width = ui
                 .available_width()
                 .max(minimum.iter().sum::<f32>() + operations);
             ui.set_width(width);
-            let defaults = if custom {
-                [
-                    width * 0.17,
-                    width * 0.37 - operations,
-                    width * 0.20,
-                    width * 0.26,
-                ]
-            } else {
-                [width * 0.23, width * 0.50 - operations, width * 0.27, 0.]
-            };
+            let defaults = [
+                width * 0.17,
+                width * 0.37 - operations,
+                width * 0.20,
+                width * 0.26,
+            ];
             let widths = super::columns::widths(ui, key, defaults, minimum);
-            let titles: &[&str] = if custom {
-                &["文件名", "源文件路径", "目标目录", "初始化函数", "操作"]
-            } else {
-                &["文件名", "源文件路径", "目标目录", "操作"]
-            };
-            let columns = table::Columns::new(
-                widths
-                    .into_iter()
-                    .take(titles.len() - 1)
-                    .chain([operations]),
-            );
+            let titles = ["文件名", "源文件路径", "目标目录", "初始化函数", "操作"];
+            let columns = table::Columns::new(widths.into_iter().chain([operations]));
             let mut reorder = None;
             let mut remove = None;
             ui.spacing_mut().item_spacing.y = 0.;
@@ -211,10 +199,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                                 icons::CHEVRON_DOWN,
                                 "选择目标目录",
                                 |ui| {
-                                    for dir in ["custom", "platform", "project", "."]
-                                        .into_iter()
-                                        .chain((board.kind == TargetKind::C6655).then_some("board"))
-                                    {
+                                    for dir in ["custom", "platform", "project", ".", "board"] {
                                         if ui
                                             .selectable_label(
                                                 file.directory == dir,
@@ -232,27 +217,23 @@ pub fn show(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mut
                         })
                         .response
                     });
-                    if custom {
-                        if init::is_c(&file.source_path) {
-                            out.edited |=
-                                table::editor(ui, cells[3], 3, |ui| init_selector(ui, file)).inner;
-                        } else {
-                            table::text_cell_left(ui, cells[3], RichText::new("—").weak());
-                        }
+                    if init::is_c(&file.source_path) {
+                        out.edited |=
+                            table::editor(ui, cells[3], 3, |ui| init_selector(ui, file)).inner;
+                    } else {
+                        table::text_cell_left(ui, cells[3], RichText::new("—").weak());
                     }
                     let col = cells.len() - 1;
                     table::editor(ui, cells[col], col, |ui| {
                         ui.spacing_mut().item_spacing.x = 2.;
-                        ui.add_space(if custom { 2. } else { 8. });
-                        if custom {
-                            if action(ui, icons::ARROW_UP, "上移文件", index > 0) {
-                                reorder = Some((index, index - 1));
-                            }
-                            if action(ui, icons::ARROW_DOWN, "下移文件", index + 1 < count) {
-                                reorder = Some((index, index + 1));
-                            }
-                            ui.add_space(6.);
+                        ui.add_space(2.);
+                        if action(ui, icons::ARROW_UP, "上移文件", index > 0) {
+                            reorder = Some((index, index - 1));
                         }
+                        if action(ui, icons::ARROW_DOWN, "下移文件", index + 1 < count) {
+                            reorder = Some((index, index + 1));
+                        }
+                        ui.add_space(6.);
                         if action(ui, icons::DELETE, "移除文件", true) {
                             remove = Some(index);
                         }

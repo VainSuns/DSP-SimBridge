@@ -24,6 +24,37 @@ pub(super) fn render(
             "defined(__TI_EABI__)"
         };
         writeln!(header,"#define PIL_PACKAGE_{} 1\n#if defined(__TI_COMPILER_VERSION__) && ({mismatch})\n#error \"Selected target ABI differs from the compiler ABI\"\n#endif",target.package).unwrap();
+        let mut options = format!("--abi={}\n--define=CPU1\n", target.abi);
+        let mut directories = vec![
+            ".".to_owned(),
+            "core".to_owned(),
+            "platform".into(),
+            "project".into(),
+            "custom".into(),
+        ];
+        let t = project.target(target.id).ok_or("目标板不存在")?;
+        if t.ccs.enabled {
+            directories.push("board".into());
+        }
+        if w5300 {
+            directories.push("w5300".into());
+        }
+        if sci {
+            directories.push("sci".into());
+        }
+        for instance in instances {
+            let name = &project
+                .algorithm(instance.algorithm_id)
+                .ok_or("算法不存在。")?
+                .generated_name;
+            directories.push(format!("instances/{name}"));
+        }
+        if t.ccs.enabled {
+            super::f28377d::generate(project, t, instances, &directories, root, result)?;
+        }
+        for directory in directories {
+            writeln!(options, "--include_path={directory}").unwrap();
+        }
         add(
             result,
             root,
@@ -31,33 +62,7 @@ pub(super) fn render(
             Category::Generated,
             "F28377D",
             None,
-            {
-                let mut options = format!("--abi={}\n--define=CPU1\n", target.abi);
-                let mut directories = vec![
-                    ".".to_owned(),
-                    "core".to_owned(),
-                    "platform".into(),
-                    "project".into(),
-                    "custom".into(),
-                ];
-                if w5300 {
-                    directories.push("w5300".into());
-                }
-                if sci {
-                    directories.push("sci".into());
-                }
-                for instance in instances {
-                    let name = &project
-                        .algorithm(instance.algorithm_id)
-                        .ok_or("算法不存在。")?
-                        .generated_name;
-                    directories.push(format!("instances/{name}"));
-                }
-                for directory in directories {
-                    writeln!(options, "--include_path={directory}").unwrap();
-                }
-                options
-            },
+            options,
         );
     }
     let mut source = format!(

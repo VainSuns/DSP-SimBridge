@@ -99,7 +99,16 @@ fn invalid_initializer_selection_blocks_generation() {
     assert!(content_preview(&p).err().unwrap().contains("重复选择"));
     p.targets[1].custom_files.pop();
     p.targets[0].custom_files.push(file);
-    assert!(content_preview(&p).err().unwrap().contains("仅 C6655"));
+    let preview = content_preview(&p).unwrap();
+    let entry = preview
+        .files
+        .iter()
+        .find(|f| f.candidate.path.ends_with("target_1/main.c"))
+        .unwrap();
+    let main = String::from_utf8_lossy(&entry.candidate.bytes);
+    assert!(main.contains(
+        "Board_Init();\n    if (Setup() != 0) return 1;\n    if (Pil_PlatformInit() < 0)"
+    ));
 }
 
 #[test]

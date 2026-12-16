@@ -98,8 +98,6 @@ impl SimBridgeApp {
         } else {
             PathBuf::new()
         };
-        let auto_init = matches!(request, PageRequest::AddCustom(id)
-            if self.session.project.target(id).is_some_and(|t| t.kind == crate::model::TargetKind::C6655));
         let owner = self.owner;
         self.spawn_work(ctx, move || {
             let chosen = match request {
@@ -114,7 +112,7 @@ impl SimBridgeApp {
                             let source_path = crate::project_paths::normalize_path(
                                 path.to_str().ok_or("路径包含无效字符。")?,
                             )?;
-                            let init = if auto_init && crate::sources::init::is_c(&source_path) {
+                            let init = if crate::sources::init::is_c(&source_path) {
                                 crate::sources::init::recommend(&crate::sources::init::read(
                                     &source_path,
                                 )?)

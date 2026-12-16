@@ -65,6 +65,13 @@ pub fn show(
                     )
                 };
             });
+            fields::pair(ui, |ui, column| {
+                if column == 0 {
+                    fields::readonly(ui, "运行位置", "CPU1 · RAM");
+                } else {
+                    fields::readonly(ui, "CPU 主频 (MHz)", "200");
+                }
+            });
         } else if let Some(config) = &mut target.c6655 {
             fields::pair(ui, |ui, column| {
                 if column == 0 {
@@ -104,7 +111,8 @@ pub fn show(
                 };
             });
         }
-        if target.kind == TargetKind::C6655 {
+        {
+            let environments = environments.iter().filter(|e| e.kind == target.kind);
             ui.add_space(12.);
             fields::icon_heading(ui, icons::HAMMER, "CCS 工程");
             fields::row(ui, "工程生成", |ui| {
@@ -128,8 +136,9 @@ pub fn show(
                         });
                     } else {
                         fields::row(ui, "开发环境", |ui| {
-                            let current =
-                                environments.iter().find(|e| e.id == target.ccs.environment);
+                            let current = environments
+                                .clone()
+                                .find(|e| e.id == target.ccs.environment);
                             let missing = current.is_none() && !target.ccs.environment.is_empty();
                             let label = current.map(|e| e.label.as_str()).unwrap_or(if missing {
                                 "需重新关联"
@@ -153,7 +162,7 @@ pub fn show(
                                             "自动匹配",
                                         )
                                         .changed();
-                                    for e in environments {
+                                    for e in environments.clone() {
                                         out.edited |= ui
                                             .selectable_value(
                                                 &mut target.ccs.environment,

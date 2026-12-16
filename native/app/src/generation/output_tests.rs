@@ -295,3 +295,40 @@ fn combined_scope_preserves_other_targets_and_host_manifests() {
             .all(|f| matches!(f.action, Action::Skip | Action::Keep))
     );
 }
+
+#[test]
+fn cpu1_ram_project_and_source_only_mode() {
+    let (_tmp, mut p) = super::tests::fixture();
+    for abi in ["eabi", "coffabi"] {
+        p.targets[0].abi = abi.into();
+        let plan = target_preview(&p, 1).unwrap();
+        let text = |path: &str| {
+            let entry = plan
+                .files
+                .iter()
+                .find(|f| f.candidate.path.ends_with(path))
+                .unwrap();
+            String::from_utf8_lossy(&entry.candidate.bytes)
+        };
+        let xml = text(".cproject");
+        assert_eq!(xml.matches(&format!("compilerID.ABI.{abi}\"")).count(), 2);
+        assert!(xml.contains("device_support/f2837xd"));
+        assert!(text("main.c").contains("Pil_Run(&g_current_loop)"));
+        assert!(text("sources.json").contains("project/ram_start.c"));
+        assert!(text("linker/ram.cmd").contains("GS_DATA"));
+        assert!(text("compiler.opt").contains(&format!("--abi={abi}")));
+    }
+    p.targets[0].ccs.enabled = false;
+    let plan = target_preview(&p, 1).unwrap();
+    assert!(
+        !plan
+            .files
+            .iter()
+            .any(|f| f.candidate.owner == "CCS" || f.candidate.path.ends_with("main.c"))
+    );
+    assert!(
+        plan.files
+            .iter()
+            .any(|f| f.candidate.path.ends_with("compiler.opt"))
+    );
+}

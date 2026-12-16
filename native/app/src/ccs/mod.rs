@@ -1,4 +1,4 @@
-use crate::model::{Project, Target};
+use crate::model::{Project, Target, TargetKind};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -21,7 +21,13 @@ pub struct Settings {
     pub enabled: bool,
     pub name: String,
     pub environment: String,
+    // Old project files explicitly stored the C6655 default even though the
+    // active toolchain is determined by TargetKind.
+    #[serde(skip_serializing_if = "default_profile")]
     pub profile: String,
+}
+fn default_profile(profile: &str) -> bool {
+    profile == PROFILE
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -67,13 +73,18 @@ pub fn name(project: &Project, t: &Target) -> Result<String, String> {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Environment {
+    #[serde(default = "legacy_kind")]
+    pub kind: TargetKind,
     pub id: String,
     pub label: String,
     pub ccs: PathBuf,
     pub sdk: PathBuf,
 }
+fn legacy_kind() -> TargetKind {
+    TargetKind::C6655
+}
 impl Environment {
-    pub fn detect() -> Self {
+    pub fn detect(kind: TargetKind) -> Self {
         let roots = [
             "C:/ti",
             "E:/CodeComposerStudio",
@@ -89,7 +100,17 @@ impl Environment {
                 .find(|p| p.is_dir())
                 .unwrap_or_default()
         };
+        if kind == TargetKind::F28377D {
+            return Self {
+                kind,
+                id: "auto-f28377d".into(),
+                label: "F28377D_C2000Ware".into(),
+                ccs: find(&["CCS12.7", "ccs1270"]),
+                sdk: find(&["C2000Ware/C2000Ware_5_04_00_00", "C2000Ware_5_04_00_00"]),
+            };
+        }
         Self {
+            kind,
             id: "auto".into(),
             label: "C6655_PSDK".into(),
             ccs: find(&["CCS9.3", "ccs930"]),
@@ -102,7 +123,23 @@ impl Environment {
             || !self.sdk.is_absolute()
             || self.sdk.to_string_lossy().contains(';')
         {
-            return Err("请设置环境名称、CCS 与 Processor SDK 的绝对路径。".into());
+            return Err("请设置环境名称、CCS 与 SDK 的绝对路径。".into());
+        }
+        if self.kind == TargetKind::F28377D {
+            let device = self.sdk.join("device_support/f2837xd");
+            for path in [
+                self.ccs.join("ccs/eclipse/eclipsec.exe"),
+                self.ccs
+                    .join("ccs/tools/compiler/ti-cgt-c2000_22.6.1.LTS/bin/cl2000.exe"),
+                device.join("common/include/F28x_Project.h"),
+                device.join("common/source/F2837xD_SysCtrl.c"),
+                device.join("headers/cmd/F2837xD_Headers_nonBIOS_cpu1.cmd"),
+            ] {
+                if !path.is_file() {
+                    return Err(format!("未找到 {}", path.display()));
+                }
+            }
+            return Ok(());
         }
         for path in [
             "ccs/eclipse/eclipsec.exe",
@@ -132,11 +169,37 @@ impl Environment {
     }
 }
 pub fn load() -> Result<Vec<Environment>, String> {
-    match fs::read(data().join("environments.json")) {
-        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("环境配置损坏 {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![Environment::detect()]),
-        Err(e) => Err(e.to_string()),
+    let mut list: Vec<Environment> = match fs::read(data().join("environments.json")) {
+        Ok(bytes) => {
+            let values: Vec<serde_json::Value> =
+                serde_json::from_slice(&bytes).map_err(|e| format!("环境配置损坏 {e}"))?;
+            let legacy = !values.is_empty() && values.iter().all(|v| v.get("kind").is_none());
+            let list = values
+                .into_iter()
+                .map(serde_json::from_value)
+                .collect::<Result<Vec<Environment>, _>>()
+                .map_err(|e| format!("环境配置损坏 {e}"))?;
+            // Only auto-add the second platform when upgrading a legacy file.
+            if !legacy {
+                return Ok(list);
+            }
+            list
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let c2000 = Environment::detect(TargetKind::F28377D);
+    let available = c2000.check().is_ok();
+    if list.is_empty() {
+        let c6655 = Environment::detect(TargetKind::C6655);
+        if !available || c6655.check().is_ok() {
+            list.push(c6655);
+        }
     }
+    if available {
+        list.push(c2000);
+    }
+    Ok(list)
 }
 pub fn save(list: &[Environment]) -> Result<(), String> {
     let root = data();
@@ -147,18 +210,25 @@ pub fn save(list: &[Environment]) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     Ok(())
 }
-pub fn resolve(s: &Settings) -> Result<Environment, String> {
+pub fn resolve(t: &Target) -> Result<Environment, String> {
+    let s = &t.ccs;
     if s.profile != PROFILE {
         return Err(format!("暂不支持开发环境 {}", s.profile));
     }
-    let list = load()?;
+    let list: Vec<_> = load()?.into_iter().filter(|e| e.kind == t.kind).collect();
     if let Some(e) = list.iter().find(|e| e.id == s.environment) {
         e.check()?;
         return Ok(e.clone());
     }
+    if !s.environment.is_empty() && t.kind == TargetKind::F28377D {
+        return Err("请重新关联 F28377D 开发环境。".into());
+    }
     let mut valid = list.iter().filter(|e| e.check().is_ok());
     match (valid.next(), valid.next()) {
         (Some(e), None) => Ok(e.clone()),
+        (None, _) if t.kind == TargetKind::F28377D => {
+            Err("请先设置 F28377D 的 CCS 和 C2000Ware 路径。".into())
+        }
         (None, _) => Err("没有可用的 C6655 开发环境，请先设置 CCS 和 Processor SDK 路径。".into()),
         _ => Err("存在多个可用环境，请为目标选择开发环境。".into()),
     }

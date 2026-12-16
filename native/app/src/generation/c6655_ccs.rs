@@ -10,13 +10,16 @@ pub(super) fn generate(
         return Ok(());
     }
     let name = ccs::name(project, t)?;
-    let sdk = match ccs::resolve(&t.ccs) {
+    let sdk = match ccs::resolve(t) {
         Ok(e) => e.sdk.to_string_lossy().replace('\\', "/"),
         // Source generation also works on machines without CCS installed.
         Err(_)
             if t.ccs.environment.is_empty()
                 && t.ccs.profile == ccs::PROFILE
-                && ccs::load()?.iter().all(|e| e.check().is_err()) =>
+                && ccs::load()?
+                    .iter()
+                    .filter(|e| e.kind == t.kind)
+                    .all(|e| e.check().is_err()) =>
         {
             "${PIL_C665X_SDK}".to_owned()
         }

@@ -352,12 +352,44 @@ fn settings_status(ui: &mut Ui, status: &str, pending: bool) {
 
 fn toolchain_panel(ui: &mut Ui, e: &mut Environment, owner: isize, status: &mut String) -> bool {
     let mut remove = false;
-    let mut updated = form::row(ui, "环境名称", |ui| {
+    use crate::model::TargetKind;
+    let mut updated = form::row(ui, "目标芯片", |ui| {
+        ComboBox::from_id_salt("environment-kind")
+            .selected_text(e.kind.label())
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                let mut changed = false;
+                for kind in [TargetKind::C6655, TargetKind::F28377D] {
+                    if ui
+                        .selectable_value(&mut e.kind, kind, kind.label())
+                        .changed()
+                    {
+                        let auto = Environment::detect(kind);
+                        e.ccs = auto.ccs;
+                        e.sdk = auto.sdk;
+                        changed = true;
+                    }
+                }
+                changed
+            })
+            .inner
+            .unwrap_or(false)
+    });
+    updated |= form::row(ui, "环境名称", |ui| {
         ui.add(egui::TextEdit::singleline(&mut e.label).desired_width(f32::INFINITY))
             .changed()
     });
     updated |= path_field(ui, "CCS 根目录", &mut e.ccs, owner);
-    updated |= path_field(ui, "SDK 根目录", &mut e.sdk, owner);
+    updated |= path_field(
+        ui,
+        if e.kind == TargetKind::F28377D {
+            "C2000Ware"
+        } else {
+            "Processor SDK"
+        },
+        &mut e.sdk,
+        owner,
+    );
     if updated {
         status.clear()
     }
@@ -367,7 +399,7 @@ fn toolchain_panel(ui: &mut Ui, e: &mut Environment, owner: isize, status: &mut 
             .add(widgets::icon_button(icons::FILE_SEARCH, "自动检测"))
             .clicked()
         {
-            let auto = Environment::detect();
+            let auto = Environment::detect(e.kind);
             if auto.ccs.is_dir() {
                 e.ccs = auto.ccs
             }
@@ -396,6 +428,11 @@ fn toolchain_panel(ui: &mut Ui, e: &mut Environment, owner: isize, status: &mut 
     ui.add_space(8.);
     ui.separator();
     form::section(ui, "配套版本");
+    if e.kind == TargetKind::F28377D {
+        form::readonly(ui, "编译工具", "CCS 12.7   ·   C2000 CGT 22.6.1.LTS");
+        form::readonly(ui, "设备支持", "C2000Ware 5.04.00.00   ·   CPU1 RAM");
+        return remove;
+    }
     form::readonly(ui, "编译工具", "C6000 8.3.5   ·   XDCtools 3.60.02.34");
     form::readonly(
         ui,
@@ -934,8 +971,8 @@ impl Controls {
                                     self.status.clear();
                                     list.push(Environment {
                                         id: uuid::Uuid::new_v4().to_string(),
-                                        label: format!("C6655_{}", list.len() + 1),
-                                        ..Environment::detect()
+                                        label: format!("环境_{}", list.len() + 1),
+                                        ..Environment::detect(crate::model::TargetKind::C6655)
                                     });
                                 }
                             },
@@ -972,9 +1009,6 @@ impl Controls {
                                         );
                                         return;
                                     }
-                                    ui.weak(
-                                        "C6655  ·  Code Composer Studio 9.3  ·  Processor SDK RTOS",
-                                    );
                                     let Some(e) = list.get_mut(self.env_index) else {
                                         ui.label("添加开发环境后可配置工具链路径。");
                                         return;

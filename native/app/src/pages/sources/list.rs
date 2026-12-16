@@ -9,6 +9,7 @@ use std::path::Path;
 
 pub(super) struct Row<'a> {
     pub id: Id,
+    pub catalog: &'a Catalog,
     pub name: &'a str,
     pub source: &'a SourceConfig,
 }
@@ -30,7 +31,6 @@ pub(super) fn show(
     ui: &mut Ui,
     label: &str,
     rows: &[Row<'_>],
-    catalog: &Catalog,
     selected: &mut Option<Id>,
     reveal: bool,
 ) {
@@ -72,7 +72,7 @@ pub(super) fn show(
                     if active && (reveal || reset) {
                         row.scroll_to_me(None);
                     }
-                    let text = implementation(item.source, catalog);
+                    let text = implementation(item.source, item.catalog);
                     let mode = item.source.mode;
                     row.widget_info(|| {
                         egui::WidgetInfo::selected(
@@ -84,7 +84,7 @@ pub(super) fn show(
                     });
                     let missing = match mode {
                         SourceMode::GeneratedExample => {
-                            catalog.find(item.source.builtin.as_deref()).is_none()
+                            item.catalog.find(item.source.builtin.as_deref()).is_none()
                         }
                         SourceMode::ExternalCopy => item.source.path.is_empty(),
                         _ => false,

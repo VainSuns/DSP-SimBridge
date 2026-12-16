@@ -204,9 +204,9 @@ impl Job {
     fn target(&self, p: &Project, id: Id, root: &Path) -> Result<String, String> {
         let t = p.target(id).ok_or("找不到目标")?;
         let gen_files = matches!(self.mode, Mode::Generate | Mode::Both);
-        let supported = t.kind == TargetKind::C6655 && t.ccs.enabled;
+        let supported = t.ccs.enabled;
         if !supported && !gen_files {
-            return Ok("跳过 · 未启用 CCS 或平台暂不支持".into());
+            return Ok("跳过 · 未启用 CCS".into());
         }
         if !root.is_absolute() {
             return Err("请先设置 DSP 输出目录。".into());
@@ -231,7 +231,7 @@ impl Job {
                 return Ok("已生成工程".into());
             }
         }
-        let e = resolve(&t.ccs)?;
+        let e = resolve(t)?;
         let name = name(p, t)?;
         for f in [".project", ".ccsproject", ".cproject", "Debug", "Release"] {
             crate::output::validate_path(&root.join(f))?;
@@ -246,10 +246,26 @@ impl Job {
             .to_string_lossy()
             .replace('\\', "/")
             .replace('&', "&amp;");
-        if !xml.contains(&format!(
-            "{}/pdk_c665x_2_0_16/packages",
-            sdk.trim_end_matches('/')
-        )) {
+        let suffix = match t.kind {
+            TargetKind::C6655 => "pdk_c665x_2_0_16/packages",
+            TargetKind::F28377D => "device_support/f2837xd",
+        };
+        if t.kind == TargetKind::F28377D && !xml.contains(&format!("compilerID.ABI.{}\"", t.abi)) {
+            return Err("工程 ABI 已变更，请重新生成工程。".into());
+        }
+        // CCS 12 resolves registered SDK paths to product macros on import.
+        // The linked device sources in .project still pin the actual SDK root.
+        let device = format!("{}/{suffix}", sdk.trim_end_matches('/'));
+        let compatible = match t.kind {
+            TargetKind::C6655 => xml.contains(&device),
+            TargetKind::F28377D => {
+                project.contains(&format!(
+                    "<location>{device}/common/source/F2837xD_SysCtrl.c</location>"
+                )) && (xml.contains(&device)
+                    || xml.contains("${COM_TI_C2000WARE_INSTALL_DIR}/device_support/f2837xd"))
+            }
+        };
+        if !compatible {
             return Err("工程与 SDK 路径不匹配，请先更新工程配置。".into());
         }
         let base = self
@@ -271,6 +287,11 @@ impl Job {
             sdk,
             fs::read_to_string(marker).unwrap_or_default()
         );
+        let key = if t.kind == TargetKind::F28377D {
+            format!("{key}|{}|{}", t.abi, hash(&project))
+        } else {
+            key
+        };
         let ws = base.join(hash(&key));
         fs::create_dir_all(&ws).map_err(io)?;
         if !ws
@@ -352,6 +373,66 @@ impl Job {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "Requires CCS 12.7 and C2000Ware 5.04"]
+    fn f28377d_ccs_smoke() {
+        for abi in ["eabi", "coffabi"] {
+            let dir = tempfile::Builder::new()
+                .prefix("pil_f28377d_")
+                .tempdir()
+                .unwrap();
+            let tmp = dir.path();
+            println!("Root {}", tmp.display());
+            let mut p = crate::demo::project();
+            p.targets[0].abi = abi.into();
+            let custom = tmp.join("user_init.c");
+            fs::write(&custom, "int User_Init(void) { return 0; }\n").unwrap();
+            p.targets[0].custom_files.push(crate::model::CustomFile {
+                source_path: custom.display().to_string(),
+                directory: "custom".into(),
+                init: Some(crate::model::InitFunction {
+                    name: "User_Init".into(),
+                    return_type: crate::model::InitReturn::Int,
+                }),
+            });
+            p.dsp_output = tmp.join("dsp").display().to_string();
+            let (tx, rx) = mpsc::channel();
+            let mut job = Job {
+                tx,
+                stop: Default::default(),
+                release: false,
+                mode: Mode::Both,
+                home: tmp.join("home"),
+            };
+            for release in [false, true] {
+                job.release = release;
+                let res = job.target(&p, 1, &tmp.join("dsp/target_1"));
+                for e in rx.try_iter() {
+                    if let Event::Line(s) = e {
+                        println!("{s}")
+                    }
+                }
+                println!("{res:?}");
+                let out = res.unwrap();
+                let map = fs::read_to_string(Path::new(&out).with_extension("map")).unwrap();
+                for symbol in [
+                    "GS_CODE",
+                    "GS_DATA",
+                    "pil_ram_start",
+                    "User_Init",
+                    "_system_pre_init",
+                ] {
+                    assert!(map.contains(symbol), "{symbol} absent from {out}");
+                }
+                let bytes = fs::read(&out).unwrap();
+                assert_eq!(bytes.starts_with(b"\x7fELF"), abi == "eabi");
+                let review = generation::combined_preview(&p, 1).unwrap();
+                assert!(review.unknown().is_empty(), "{:?}", review.unknown());
+                assert!(!review.files.iter().any(|f| f.action == Action::Decide));
+                job.mode = Mode::Rebuild;
+            }
+        }
+    }
+    #[test]
     fn continues_after_failure_and_honors_stop() {
         let home = tempfile::tempdir().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -362,7 +443,8 @@ mod tests {
             mode: Mode::Build,
             home: home.path().to_owned(),
         };
-        let p = crate::demo::project();
+        let mut p = crate::demo::project();
+        p.targets[0].ccs.enabled = false;
         job.run(&p, &[2, 1]);
         let results = rx
             .try_iter()

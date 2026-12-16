@@ -324,26 +324,22 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
             continue;
         }
         let selection = Selection::Target(target.id);
-        if target.kind == TargetKind::C6655 {
-            paths::validate_source(
-                &target.board_source,
-                &crate::sources::builtins::C6655_BOARD,
-                selection,
-                &mut issues,
-            );
-        }
+        paths::validate_source(
+            &target.board_source,
+            crate::sources::builtins::board(target.kind),
+            selection,
+            &mut issues,
+        );
         let mut custom_files = Vec::new();
         let mut init_names = std::collections::HashSet::new();
         for file in &target.custom_files {
             if let Some(init) = &file.init {
-                if target.kind != TargetKind::C6655
-                    || !crate::sources::init::is_c(&file.source_path)
-                {
+                if !crate::sources::init::is_c(&file.source_path) {
                     error(
                         &mut issues,
                         selection,
                         "custom_files",
-                        "仅 C6655 的 .c 文件可以指定初始化函数。",
+                        "仅 .c 文件可以指定初始化函数。",
                     );
                 } else if !init_names.insert(&init.name) {
                     error(
