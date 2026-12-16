@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn matlab_golden_text_hash_and_layout() {
-        // Independent expected vector from tests/app/test_interface_hash.m.
+        // Independent expected vector from the V4 MATLAB interface hash test.
         let value = report(&algorithm()).unwrap();
         assert_eq!(
             value.canonical_text,

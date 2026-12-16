@@ -79,7 +79,7 @@ fn capability() -> Result<&'static Capability, String> {
     CAPABILITY
         .get_or_init(|| {
             serde_json::from_str(include_str!(
-                "../../../../app/capabilities/TMS320F28377D_PTP.json"
+                "../../../../dsp/targets/f28377d/TMS320F28377D_PTP.json"
             ))
             .map_err(|error| format!("无法读取 F28377D 引脚能力：{error}"))
         })

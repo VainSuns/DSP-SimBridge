@@ -1,15 +1,15 @@
 function result = run_all_tests(category)
 %RUN_ALL_TESTS Run DSP-SimBridge tests by category.
 %   RESULT = RUN_ALL_TESTS() runs every implemented category.
-%   RESULT = RUN_ALL_TESTS(CATEGORY) runs protocol, app, or pc.
+%   RESULT = RUN_ALL_TESTS(CATEGORY) runs protocol or pc.
 % Empty categories are reported as NOT_IMPLEMENTED and are never counted as
 % passing tests.
 
 if nargin < 1 || isempty(category)
-    requested = {'protocol','app','pc'};
+    requested = {'protocol','pc'};
 else
     category = char(string(category));
-    valid = {'protocol','app','pc'};
+    valid = {'protocol','pc'};
     assert(any(strcmp(category, valid)), 'DSP-SimBridge:Tests:UnknownCategory', ...
         'Unknown test category: %s', category);
     requested = {category};

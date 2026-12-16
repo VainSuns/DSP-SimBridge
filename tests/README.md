@@ -16,9 +16,8 @@ result = run_all_tests('protocol');
 
 Categories:
 
-- `protocol`: immutable V1 protocol baseline, golden frames, and stage0 repository checks.
-- `app`: stage1 project/model/generation transaction tests. Not implemented in stage0.
-- `pc`: stage4 PC/S-Function tests. Not implemented in stage0.
+- `protocol`: V1 protocol baseline and golden frames.
+- `pc`: PC mock repeatability checks. See [PC tests](pc/README.md) for standalone checks.
 
 An empty category is reported as `NOT_IMPLEMENTED`; it is not treated as passing.
 Record gate evidence using `test_result_schema.json` and actual command/environment data.

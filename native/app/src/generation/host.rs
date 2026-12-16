@@ -107,8 +107,8 @@ pub(super) fn instance(
         source!("simulink/pil_pc_error.h").into(),
     );
 
-    let mut protocol_source = normalized(source!("app/templates/protocol.c.in"));
-    let mut protocol_header = normalized(source!("app/templates/protocol.h.in"));
+    let mut protocol_source = normalized(source!("simulink/templates/protocol.c.in"));
+    let mut protocol_header = normalized(source!("simulink/templates/protocol.h.in"));
     let transport;
     if serial {
         transport = "pc_serial";
@@ -190,13 +190,13 @@ pub(super) fn instance(
         }
         for (extension, template) in if udp {
             [
-                ("c", source!("app/templates/pc_udp.c.in")),
-                ("h", source!("app/templates/pc_udp.h.in")),
+                ("c", source!("simulink/templates/pc_udp.c.in")),
+                ("h", source!("simulink/templates/pc_udp.h.in")),
             ]
         } else {
             [
-                ("c", source!("app/templates/pc_socket.c.in")),
-                ("h", source!("app/templates/pc_socket.h.in")),
+                ("c", source!("simulink/templates/pc_socket.c.in")),
+                ("h", source!("simulink/templates/pc_socket.h.in")),
             ]
         } {
             add(

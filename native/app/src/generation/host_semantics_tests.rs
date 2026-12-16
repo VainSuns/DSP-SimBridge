@@ -61,7 +61,7 @@ fn callback_case(algorithm_index: usize, define: Option<&str>) {
     }
     fs::write(generated.join("axis_alpha_sfun_user_config.h"),"#define CONNECT_TIMEOUT_MS 123u\n#define STEP_TIMEOUT_MS 456u\n#define TERMINATE_TIMEOUT_MS 78u\n").unwrap();
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let existing = repository.join("tests/app/support/sci_host");
+    let existing = repository.join("tests/pc/sci_host");
     let fixture =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/generation/fixtures/host_callbacks");
     fs::copy(

@@ -99,7 +99,7 @@ fn pc_runtime_sources_retain_the_mature_implementations() {
         let (_directory, host) = generated(binding);
         for extension in ["c", "h"] {
             let old = std::fs::read_to_string(
-                root().join(format!("app/templates/{transport}.{extension}.in")),
+                root().join(format!("simulink/templates/{transport}.{extension}.in")),
             )
             .unwrap();
             let actual =
@@ -166,7 +166,7 @@ fn pc_generated_codecs_commit_atomically_for_tcp_udp_and_sci() {
         command
             .arg(format!(
                 "-I{}",
-                root().join("tests/app/support/sci_host").display()
+                root().join("tests/pc/sci_host").display()
             ))
             .arg(host.join("pc_case_sfun_io.c"))
             .arg(fixtures().join("pc_codec_atomic.c"));

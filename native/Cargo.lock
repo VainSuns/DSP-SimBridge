@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "pil-workbench"
-version = "5.0.0-alpha.1"
+version = "5.0.0"
 dependencies = [
  "cc",
  "eframe",

@@ -222,7 +222,7 @@ fn generated_host_sci_retains_existing_lifecycle_and_error_contract() {
     let preview = preview(&project).unwrap();
     assert!(commit(&preview, &project).unwrap().success);
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let support = root.join("tests/app/support/sci_host");
+    let support = root.join("tests/pc/sci_host");
     let generated = PathBuf::from(&project.sfun_output).join("axis_alpha");
     // Match the unchanged MATLAB-era fixture's requested transport and timeout settings.
     std::fs::write(generated.join("axis_alpha_sfun_user_config.h"),
