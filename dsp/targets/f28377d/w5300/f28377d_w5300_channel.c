@@ -18,6 +18,7 @@ static void reset_runtime(F28377dW5300Channel *channel)
     channel->faulted = 0u;
     channel->close_state = F28377D_W5300_CLOSE_IDLE;
     channel->command_start_us = 0u;
+    channel->waiting_for_status = 0u;
 }
 
 static void sync_platform_generation(F28377dW5300Channel *channel)
@@ -319,6 +320,21 @@ static int16 transport_open(void *ref)
             channel->command_timeout_us) < 0 ? PIL_IODEVICE_ERROR : 0;
     status = f28377d_w5300_get_sn_ssr(channel->socket.sn);
     if (status != SOCK_ESTABLISHED) channel->connected = 0u;
+    /* An unrecognized Sn_SSR (observed: 0x11) can pass between LISTEN
+     * and ESTABLISHED. Do not abort the handshake on one sample. A stuck
+     * status must still reach the existing close/recovery path. */
+    if (!f28377d_w5300_is_socket_status(status))
+    {
+        Uint32 now = channel->time_us();
+        if (!channel->waiting_for_status)
+        {
+            channel->waiting_for_status = 1u;
+            channel->command_start_us = now;
+        }
+        return now - channel->command_start_us >= channel->command_timeout_us
+            ? PIL_IODEVICE_ERROR : 0;
+    }
+    channel->waiting_for_status = 0u;
     switch (status)
     {
     case SOCK_CLOSED:

@@ -41,14 +41,15 @@ typedef struct
     Uint32 pending_octets;           /* submitted, not Core-committed */
     Uint16 faulted;
     F28377dW5300CloseState close_state;
-    Uint32 command_start_us; /* OPEN, LISTEN and CLOSE are mutually exclusive. */
+    Uint32 command_start_us; /* Shared by commands and the idle handshake wait. */
     Uint32 observed_platform_generation;
+    Uint16 waiting_for_status;
 } F28377dW5300Channel;
 
 #define F28377D_W5300_CHANNEL_INITIALIZER(sn_, tx_, rx_, port_, time_, timeout_) \
     { F28377D_W5300_SOCKET_INITIALIZER((sn_), (tx_), (rx_)), (port_), (time_), \
       (timeout_), 0u, F28377D_W5300_SEND_IDLE, 0u, 0u, \
-      F28377D_W5300_CLOSE_IDLE, 0u, 0u }
+      F28377D_W5300_CLOSE_IDLE, 0u, 0u, 0u }
 
 extern const Pil_IoDeviceOps f28377d_w5300_iodevice_ops;
 

@@ -87,7 +87,9 @@ static int16 advance_target_state(F28377dW5300Socket *sk)
             complete_pending(sk);
             return 1;
         }
-        return (status == SOCK_INIT) ? 0 : -1;
+        /* A SYN may arrive before the first LISTEN completion poll.
+         * Leave the command pending under its original deadline. */
+        return (status == SOCK_INIT || !f28377d_w5300_is_socket_status(status)) ? 0 : -1;
 
     case F28377D_W5300_COMMAND_DISCONNECT:
         if (status == SOCK_CLOSED)
