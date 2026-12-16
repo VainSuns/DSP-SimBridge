@@ -1,4 +1,4 @@
-//! Standalone CPU1 RAM project. TI device support stays linked to C2000Ware.
+//! Standalone CPU1 RAM or Flash project. TI device support stays linked to C2000Ware.
 use super::*;
 use crate::{ccs, devices::ResolvedInstance, sources::builtins};
 use std::fmt::Write;
@@ -55,6 +55,15 @@ pub(super) fn generate(
         xml.push_str(
             &include_str!("templates/f28377d_ccs/configuration.xml.in")
                 .replace("@CONFIG@", config)
+                .replace("@LOCATION@", if t.ccs.flash { "Flash" } else { "RAM" })
+                .replace(
+                    "@FLASH_DEFINE@",
+                    if t.ccs.flash {
+                        "\n              <listOptionValue builtIn=\"false\" value=\"_FLASH\" />"
+                    } else {
+                        ""
+                    },
+                )
                 .replace("@ID@", id)
                 .replace("@ABI@", &t.abi)
                 .replace("@FORMAT@", if elf { "ELF" } else { "COFF" })
@@ -83,11 +92,15 @@ pub(super) fn generate(
         (".cproject", xml),
         (
             "project/ram_start.c",
-            include_str!("templates/f28377d_ccs/ram_start.c").into(),
-        ),
-        (
-            "linker/ram.cmd",
-            include_str!("templates/f28377d_ccs/ram.cmd").into(),
+            if t.ccs.custom_cmd.is_some() {
+                concat!(
+                    "#define PIL_CUSTOM_CMD\n",
+                    include_str!("templates/f28377d_ccs/ram_start.c")
+                )
+                .into()
+            } else {
+                include_str!("templates/f28377d_ccs/ram_start.c").into()
+            },
         ),
         (
             "board/f28377d_board.h",
@@ -108,6 +121,38 @@ pub(super) fn generate(
             },
             None,
             text,
+        );
+    }
+    if let Some(path) = &t.ccs.custom_cmd {
+        if descendant(root, Path::new(path)) {
+            return Err("请从当前 CCS 工程目录外选择 CMD，避免原件和副本同时参与链接。".into());
+        }
+        let bytes = super::source::external(Path::new(path), result)?;
+        if bytes.is_empty() {
+            return Err("自定义 CMD 文件为空。".into());
+        }
+        result.candidates.push(Candidate {
+            path: root.join(ccs::CPU1_CMD),
+            category: Category::Generated,
+            owner: "F28377D".into(),
+            algorithm_id: None,
+            bytes,
+            origin: None,
+        });
+    } else {
+        let cmd = if t.ccs.flash {
+            include_str!("templates/f28377d_ccs/flash.cmd")
+        } else {
+            include_str!("templates/f28377d_ccs/ram.cmd")
+        };
+        add(
+            result,
+            root,
+            ccs::CPU1_CMD,
+            Category::Generated,
+            "F28377D",
+            None,
+            cmd.into(),
         );
     }
     super::source::entry(

@@ -145,6 +145,14 @@ fn validate_structure(project: &Project) -> Result<(), String> {
         if (target.kind == TargetKind::C6655) != target.c6655.is_some() {
             return Err(format!("板卡“{}”的芯片型号与配置不符。", target.name));
         }
+        if target.kind != TargetKind::F28377D
+            && (target.ccs.flash || target.ccs.custom_cmd.is_some())
+        {
+            return Err("仅 F28377D 可设置 Flash 或自定义 CMD。".into());
+        }
+        if let Some(path) = &target.ccs.custom_cmd {
+            check_stored_path(path, "自定义 CMD 路径")?;
+        }
         check_stored_path(&target.board_source.path, "板级源码路径")?;
         for file in &target.custom_files {
             check_stored_path(&file.source_path, "自定义文件路径")?;

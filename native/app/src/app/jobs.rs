@@ -132,6 +132,13 @@ impl SimBridgeApp {
                 match request {
                     PageRequest::BrowseDsp => self.session.project.dsp_output = path,
                     PageRequest::BrowseSfun => self.session.project.sfun_output = path,
+                    PageRequest::BrowseCmd(id) => {
+                        if let Some(t) =
+                            self.session.project.targets.iter_mut().find(|t| t.id == id)
+                        {
+                            t.ccs.custom_cmd = Some(path);
+                        }
+                    }
                     PageRequest::BrowseBoard(id) => {
                         if let Some(t) =
                             self.session.project.targets.iter_mut().find(|t| t.id == id)

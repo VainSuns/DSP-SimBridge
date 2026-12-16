@@ -253,6 +253,22 @@ impl Job {
         if t.kind == TargetKind::F28377D && !xml.contains(&format!("compilerID.ABI.{}\"", t.abi)) {
             return Err("工程 ABI 已变更，请重新生成工程。".into());
         }
+        if t.kind == TargetKind::F28377D && self.mode != Mode::Clean {
+            let macros = xml.matches("value=\"_FLASH\"").count();
+            let expected = if t.ccs.flash { 2 } else { 0 };
+            if macros != expected {
+                return Err(
+                    "RAM / Flash 编译宏与板卡设置不一致，请重新生成工程并更新 .cproject。".into(),
+                );
+            }
+            let cmd = root.join(CPU1_CMD);
+            crate::output::validate_path(&cmd)?;
+            if !cmd.is_file() || root.join("linker/ram.cmd").exists() {
+                return Err(format!(
+                    "请重新生成工程并确认仅使用 {CPU1_CMD}，旧 linker/ram.cmd 需归档。"
+                ));
+            }
+        }
         // CCS 12 resolves registered SDK paths to product macros on import.
         // The linked device sources in .project still pin the actual SDK root.
         let device = format!("{}/{suffix}", sdk.trim_end_matches('/'));
@@ -288,7 +304,7 @@ impl Job {
             fs::read_to_string(marker).unwrap_or_default()
         );
         let key = if t.kind == TargetKind::F28377D {
-            format!("{key}|{}|{}", t.abi, hash(&project))
+            format!("{key}|{}|{}|{}", t.abi, t.ccs.flash, hash(&project))
         } else {
             key
         };
@@ -311,9 +327,15 @@ impl Job {
             return Ok("工作空间已重建".into());
         }
         let config = if self.release { "Release" } else { "Debug" };
+        // CCS reuses Debug/Release object directories across workspaces.
+        // Recompile SDK sources (notably InitSysCtrl) when _FLASH changes.
+        let location_changed = t.kind == TargetKind::F28377D
+            && fs::read_to_string(root.join(config).join("makefile"))
+                .is_ok_and(|make| make.contains("--define=_FLASH") != t.ccs.flash);
         let kind = match self.mode {
             Mode::Clean => "clean",
             Mode::Rebuild => "full",
+            _ if location_changed => "full",
             _ => "incremental",
         };
         self.line(format!("{name} · {config} · {kind}"));
@@ -375,7 +397,14 @@ mod tests {
     #[test]
     #[ignore = "Requires CCS 12.7 and C2000Ware 5.04"]
     fn f28377d_ccs_smoke() {
-        for abi in ["eabi", "coffabi"] {
+        for (flash, abi, external) in [
+            (true, "eabi", false),
+            (true, "coffabi", false),
+            (false, "eabi", false),
+            (false, "coffabi", false),
+            (true, "eabi", true),
+        ] {
+            println!("Checking flash={flash} abi={abi} external={external}");
             let dir = tempfile::Builder::new()
                 .prefix("pil_f28377d_")
                 .tempdir()
@@ -384,6 +413,16 @@ mod tests {
             println!("Root {}", tmp.display());
             let mut p = crate::demo::project();
             p.targets[0].abi = abi.into();
+            p.targets[0].ccs.flash = flash;
+            if external {
+                let cmd = tmp.join("user layout.cmd");
+                fs::write(
+                    &cmd,
+                    include_bytes!("../generation/templates/f28377d_ccs/flash.cmd"),
+                )
+                .unwrap();
+                p.targets[0].ccs.custom_cmd = Some(cmd.display().to_string());
+            }
             let custom = tmp.join("user_init.c");
             fs::write(&custom, "int User_Init(void) { return 0; }\n").unwrap();
             p.targets[0].custom_files.push(crate::model::CustomFile {
@@ -415,13 +454,27 @@ mod tests {
                 let out = res.unwrap();
                 let map = fs::read_to_string(Path::new(&out).with_extension("map")).unwrap();
                 for symbol in [
-                    "GS_CODE",
+                    if flash { "FLASH" } else { "GS_CODE" },
                     "GS_DATA",
-                    "pil_ram_start",
+                    if external {
+                        "code_start"
+                    } else {
+                        "pil_ram_start"
+                    },
                     "User_Init",
                     "_system_pre_init",
                 ] {
                     assert!(map.contains(symbol), "{symbol} absent from {out}");
+                }
+                let entry = if flash { "00080000" } else { "00000000" };
+                assert!(
+                    map.lines()
+                        .any(|line| line.contains("ENTRY POINT SYMBOL") && line.contains(entry)),
+                    "wrong boot address: {}",
+                    map.lines().take(8).collect::<Vec<_>>().join(" ")
+                );
+                for name in ["RamfuncsLoadStart", "RamfuncsRunStart", "RamfuncsLoadSize"] {
+                    assert_eq!(map.contains(name), flash, "{name} in {out}");
                 }
                 let bytes = fs::read(&out).unwrap();
                 assert_eq!(bytes.starts_with(b"\x7fELF"), abi == "eabi");

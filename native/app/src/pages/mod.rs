@@ -33,6 +33,7 @@ pub enum PageRequest {
     BrowseSfun,
     BrowseSource(Id),
     BrowseBoard(Id),
+    BrowseCmd(Id),
     AddCustom(Id),
     AddTarget,
     AddPeripheral(Id),

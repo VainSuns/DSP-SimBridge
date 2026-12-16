@@ -3,7 +3,7 @@ use super::*;
 use crate::{output::SourceOrigin, sources};
 
 // Device resolution has admitted the input paths. Recheck the bytes at commit.
-fn external(path: &Path, result: &mut Build) -> Result<Vec<u8>, String> {
+pub(super) fn external(path: &Path, result: &mut Build) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
     if let Some(previous) = result.dependencies.iter().find(|d| d.path == path) {
         if previous.bytes != bytes {

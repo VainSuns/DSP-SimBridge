@@ -13,7 +13,7 @@
     </extensions>
   </storageModule>
   <storageModule moduleId="cdtBuildSystem" version="4.0.0">
-    <configuration artifactExtension="out" artifactName="${ProjName}" buildProperties="" cleanCommand="${CG_CLEAN_CMD}" description="RAM Build Configuration w/Debugger Support for CPU1" id="com.ti.ccstudio.buildDefinitions.C2000.Debug.@ID@121059750" name="@CONFIG@" parent="com.ti.ccstudio.buildDefinitions.C2000.Debug">
+    <configuration artifactExtension="out" artifactName="${ProjName}" buildProperties="" cleanCommand="${CG_CLEAN_CMD}" description="@LOCATION@ Build Configuration w/Debugger Support for CPU1" id="com.ti.ccstudio.buildDefinitions.C2000.Debug.@ID@121059750" name="@CONFIG@" parent="com.ti.ccstudio.buildDefinitions.C2000.Debug">
       <folderInfo id="com.ti.ccstudio.buildDefinitions.C2000.Debug.@ID@121059750." name="/" resourcePath="">
         <toolChain id="com.ti.ccstudio.buildDefinitions.C2000_22.6.exe.DebugToolchain.@ID@37303114" name="TI Build Tools" superClass="com.ti.ccstudio.buildDefinitions.C2000_22.6.exe.DebugToolchain" targetTool="com.ti.ccstudio.buildDefinitions.C2000_22.6.exe.linkerDebug.@ID@395807596">
           <option id="com.ti.ccstudio.buildDefinitions.core.OPT_TAGS.@ID@055785615" superClass="com.ti.ccstudio.buildDefinitions.core.OPT_TAGS" valueType="stringList">
@@ -45,7 +45,7 @@
             </option>
             <option id="com.ti.ccstudio.buildDefinitions.C2000_22.6.compilerID.DEBUGGING_MODEL.@ID@063459070" name="Debugging model" superClass="com.ti.ccstudio.buildDefinitions.C2000_22.6.compilerID.DEBUGGING_MODEL" value="com.ti.ccstudio.buildDefinitions.C2000_22.6.compilerID.DEBUGGING_MODEL.SYMDEBUG__DWARF" valueType="enumerated" />
             <option id="com.ti.ccstudio.buildDefinitions.C2000_22.6.compilerID.DEFINE.@ID@438776424" name="Pre-define NAME (--define, -D)" superClass="com.ti.ccstudio.buildDefinitions.C2000_22.6.compilerID.DEFINE" valueType="definedSymbols">
-              <listOptionValue builtIn="false" value="CPU1" />
+              <listOptionValue builtIn="false" value="CPU1" />@FLASH_DEFINE@
             </option>
             <option id="com.ti.ccstudio.buildDefinitions.C2000_22.6.compilerID.DIAG_WARNING.@ID@64444430" name="Treat diagnostic &lt;id&gt; as warning (--diag_warning, -pdsw)" superClass="com.ti.ccstudio.buildDefinitions.C2000_22.6.compilerID.DIAG_WARNING" valueType="stringList">
               <listOptionValue builtIn="false" value="225" />

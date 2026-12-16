@@ -89,6 +89,13 @@ impl SimBridgeApp {
                 .target(id)
                 .map(|t| PathBuf::from(&t.board_source.path))
                 .unwrap_or_default()
+        } else if let PageRequest::BrowseCmd(id) = request {
+            self.session
+                .project
+                .target(id)
+                .and_then(|t| t.ccs.custom_cmd.as_ref())
+                .map(PathBuf::from)
+                .unwrap_or_default()
         } else if let PageRequest::BrowseSource(id) = request {
             self.session
                 .project
@@ -128,6 +135,7 @@ impl SimBridgeApp {
                         .collect::<Result<Vec<_>, String>>()?;
                     return Ok(WorkResult::CustomFiles(id, files));
                 }
+                PageRequest::BrowseCmd(_) => file_picker::linker_cmd(&suggested, owner)?,
                 PageRequest::BrowseSource(_) | PageRequest::BrowseBoard(_) => {
                     file_picker::source(&suggested, owner)?
                 }

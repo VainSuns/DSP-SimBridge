@@ -360,6 +360,25 @@ fn resolve_with_outputs(project: &Project, check_outputs: bool) -> Resolution {
         }
         match target.kind {
             TargetKind::F28377D => {
+                if target.ccs.enabled
+                    && let Some(path) = &target.ccs.custom_cmd
+                {
+                    let file = std::path::Path::new(path);
+                    let msg = if !file.is_absolute()
+                        || !file
+                            .extension()
+                            .is_some_and(|s| s.eq_ignore_ascii_case("cmd"))
+                    {
+                        Some("请选择绝对路径的 .cmd 文件。")
+                    } else if !file.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+                        Some("自定义 CMD 文件不存在、无法读取或为空。")
+                    } else {
+                        None
+                    };
+                    if let Some(msg) = msg {
+                        error(&mut issues, selection, "custom_cmd", msg);
+                    }
+                }
                 if target.package != "PTP" {
                     error(&mut issues, selection, "package", "F28377D 封装须为 PTP。");
                 }

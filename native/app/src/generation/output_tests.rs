@@ -315,7 +315,7 @@ fn cpu1_ram_project_and_source_only_mode() {
         assert!(xml.contains("device_support/f2837xd"));
         assert!(text("main.c").contains("Pil_Run(&g_current_loop)"));
         assert!(text("sources.json").contains("project/ram_start.c"));
-        assert!(text("linker/ram.cmd").contains("GS_DATA"));
+        assert!(text(crate::ccs::CPU1_CMD).contains("GS_DATA"));
         assert!(text("compiler.opt").contains(&format!("--abi={abi}")));
     }
     p.targets[0].ccs.enabled = false;
@@ -331,4 +331,122 @@ fn cpu1_ram_project_and_source_only_mode() {
             .iter()
             .any(|f| f.candidate.path.ends_with("compiler.opt"))
     );
+}
+
+#[test]
+fn flash_and_custom_cmd_round_trip_and_conflict_protection() {
+    let (dir, mut p) = super::tests::fixture();
+    let input = dir.path().join("user link.CMD");
+    let source = b"/* initial */\r\nMEMORY {}\r\n";
+    fs::write(&input, source).unwrap();
+    let target = &mut p.targets[0];
+    target.ccs.flash = true;
+    target.ccs.custom_cmd =
+        Some(crate::project_paths::normalize_path(input.to_str().unwrap()).unwrap());
+    let file = dir.path().join("flash.json");
+    crate::project_file::save(&file, &p).unwrap();
+    let mut p = crate::project_file::load(&file).unwrap();
+    let root = Path::new(&p.dsp_output).join("target_1");
+    let dest = root.join(crate::ccs::CPU1_CMD);
+    let before = target_preview(&p, 1).unwrap();
+    fs::write(&input, b"changed").unwrap();
+    assert!(target_commit(&p, 1, &before).is_err());
+    assert!(!dest.exists());
+    fs::write(&input, source).unwrap();
+    let plan = target_preview(&p, 1).unwrap();
+    assert!(target_commit(&p, 1, &plan).unwrap().success);
+    assert_eq!(fs::read(&dest).unwrap(), source);
+    let xml = fs::read_to_string(root.join(".cproject")).unwrap();
+    assert_eq!(xml.matches("value=\"_FLASH\"").count(), 2);
+    assert!(
+        fs::read_to_string(root.join("compiler.opt"))
+            .unwrap()
+            .contains("--define=_FLASH")
+    );
+    fs::write(&input, b"edited externally").unwrap();
+    let plan = target_preview(&p, 1).unwrap();
+    assert_eq!(
+        plan.files
+            .iter()
+            .find(|f| f.candidate.path == dest)
+            .unwrap()
+            .action,
+        Action::Replace
+    );
+    assert!(target_commit(&p, 1, &plan).unwrap().success);
+    fs::write(&dest, b"edited locally").unwrap();
+    fs::write(&input, b"edited again").unwrap();
+    let mut plan = target_preview(&p, 1).unwrap();
+    let cmd = plan
+        .files
+        .iter_mut()
+        .find(|f| f.candidate.path == dest)
+        .unwrap();
+    assert_eq!(cmd.action, Action::Decide);
+    cmd.action = Action::Replace;
+    assert!(target_commit(&p, 1, &plan).unwrap().success);
+    assert_eq!(fs::read(&dest).unwrap(), b"edited again");
+    assert!(archived(
+        Path::new(&p.dsp_output),
+        "target_1/linker/F28377D_cpu1.cmd",
+        b"edited locally"
+    ));
+    p.targets[0].ccs.custom_cmd = None;
+    let plan = target_preview(&p, 1).unwrap();
+    assert!(target_commit(&p, 1, &plan).unwrap().success);
+    assert!(fs::read_to_string(&dest).unwrap().contains("0x080000"));
+    p.targets[0].ccs.flash = false;
+    let plan = target_preview(&p, 1).unwrap();
+    assert!(target_commit(&p, 1, &plan).unwrap().success);
+    assert!(
+        !fs::read_to_string(root.join(".cproject"))
+            .unwrap()
+            .contains("_FLASH")
+    );
+    assert!(fs::read_to_string(&dest).unwrap().contains("GS_CODE"));
+    assert_eq!(fs::read(&input).unwrap(), b"edited again");
+    for invalid in [
+        String::new(),
+        file.display().to_string(),
+        dest.display().to_string(),
+    ] {
+        p.targets[0].ccs.custom_cmd = Some(invalid);
+        assert!(target_preview(&p, 1).is_err());
+    }
+}
+
+#[test]
+fn cpu1_legacy_cmd_is_removed_only_when_unmodified() {
+    for modified in [false, true] {
+        let (_dir, p) = super::tests::fixture();
+        let mut build = target_build(&p, 1, false).unwrap();
+        let root = Path::new(&p.dsp_output).join("target_1");
+        let old = root.join("linker/ram.cmd");
+        build
+            .candidates
+            .iter_mut()
+            .find(|c| c.path == root.join(crate::ccs::CPU1_CMD))
+            .unwrap()
+            .path = old.clone();
+        let first = output::target_preview(&p, build.clone(), 1).unwrap();
+        assert!(output::commit(&first, &p, &build).unwrap().success);
+        if modified {
+            fs::write(&old, b"local layout").unwrap();
+        }
+        let mut next = target_preview(&p, 1).unwrap();
+        let stale = next
+            .files
+            .iter_mut()
+            .find(|f| f.candidate.path == old)
+            .unwrap();
+        if modified {
+            assert_eq!(stale.action, Action::Decide);
+            stale.action = Action::Archive;
+        } else {
+            assert_eq!(stale.action, Action::Remove);
+        }
+        assert!(target_commit(&p, 1, &next).unwrap().success);
+        assert!(!old.exists());
+        assert!(root.join(crate::ccs::CPU1_CMD).is_file());
+    }
 }

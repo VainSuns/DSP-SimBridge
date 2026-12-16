@@ -113,7 +113,9 @@ fn external_source(project: &Project, build: &Build, path: &Path) -> bool {
         .any(|d| path_key(path) == path_key(&d.path))
         || project.algorithms.iter().any(|a| matches(&a.source.path))
         || project.targets.iter().any(|t| {
-            matches(&t.board_source.path) || t.custom_files.iter().any(|f| matches(&f.source_path))
+            matches(&t.board_source.path)
+                || t.ccs.custom_cmd.as_deref().is_some_and(matches)
+                || t.custom_files.iter().any(|f| matches(&f.source_path))
         })
 }
 

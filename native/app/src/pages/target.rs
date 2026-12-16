@@ -67,7 +67,14 @@ pub fn show(
             });
             fields::pair(ui, |ui, column| {
                 if column == 0 {
-                    fields::readonly(ui, "运行位置", "CPU1 · RAM");
+                    out.edited |= binary_choice(
+                        ui,
+                        "运行位置",
+                        "cpu1_location",
+                        &mut target.ccs.flash,
+                        ["RAM", "Flash"],
+                        state,
+                    );
                 } else {
                     fields::readonly(ui, "CPU 主频 (MHz)", "200");
                 }
@@ -181,6 +188,19 @@ pub fn show(
                         });
                     }
                 });
+                if target.kind==TargetKind::F28377D {
+                    let mut custom=target.ccs.custom_cmd.is_some();
+                    if binary_choice(ui,"CMD 文件","cmd_mode",&mut custom,["内置","自定义"],state) {
+                        target.ccs.custom_cmd=custom.then(String::new);
+                        out.edited=true;
+                    }
+                    if let Some(path)=&mut target.ccs.custom_cmd {
+                        let (changed,browse)=fields::path(ui,"文件路径","custom_cmd","选择 CPU1 链接命令文件 (*.cmd)",path,state);
+                        out.edited |= changed;
+                        if browse {out.requests.push(PageRequest::BrowseCmd(id));}
+                        ui.weak("按原样复制主 CMD。请确认内存布局与运行位置和 ABI 匹配，寄存器 CMD 已单独链接。");
+                    }
+                }
             });
         }
         ui.add_space(12.);
@@ -219,4 +239,26 @@ pub fn show(
             }
         });
     });
+}
+
+fn binary_choice(
+    ui: &mut Ui,
+    label: &str,
+    key: &'static str,
+    value: &mut bool,
+    options: [&str; 2],
+    state: &mut PageState,
+) -> bool {
+    fields::row(ui, label, |ui| {
+        let old = *value;
+        let combo = egui::ComboBox::from_id_salt(key)
+            .width(ui.available_width())
+            .selected_text(options[old as usize])
+            .show_ui(ui, |ui| {
+                ui.selectable_value(value, false, options[0]);
+                ui.selectable_value(value, true, options[1]);
+            });
+        fields::focus(&combo.response, key, state);
+        *value != old
+    })
 }

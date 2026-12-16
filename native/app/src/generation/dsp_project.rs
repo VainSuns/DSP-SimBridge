@@ -33,6 +33,9 @@ pub(super) fn render(
             "custom".into(),
         ];
         let t = project.target(target.id).ok_or("目标板不存在")?;
+        if t.ccs.flash {
+            options.push_str("--define=_FLASH\n");
+        }
         if t.ccs.enabled {
             directories.push("board".into());
         }

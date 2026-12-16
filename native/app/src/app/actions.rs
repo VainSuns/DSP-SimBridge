@@ -56,6 +56,7 @@ impl SimBridgeApp {
             | PageRequest::BrowseSfun
             | PageRequest::BrowseSource(_)
             | PageRequest::BrowseBoard(_)
+            | PageRequest::BrowseCmd(_)
             | PageRequest::AddCustom(_) => {
                 self.browse_path(request, ctx);
             }

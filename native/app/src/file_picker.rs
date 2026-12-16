@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 enum Filter {
     Project,
     Source,
+    LinkerCmd,
     Custom,
 }
 #[cfg(windows)]
@@ -48,7 +49,10 @@ fn pick_filtered(
 
     let source = filter != Filter::Project;
     let multiple = filter == Filter::Custom;
-    let filter = if multiple {
+    let cmd = filter == Filter::LinkerCmd;
+    let filter = if cmd {
+        "链接命令文件 (*.cmd)\0*.cmd\0\0".to_owned()
+    } else if multiple {
         "C 源文件与头文件 (*.c, *.h)\0*.c;*.h\0\0".to_owned()
     } else if source {
         "C 源文件 (*.c)\0*.c\0\0".to_owned()
@@ -56,10 +60,18 @@ fn pick_filtered(
         format!("{} 项目 (*.json)\0*.json\0\0", crate::APP_NAME)
     };
     let filter: Vec<u16> = filter.encode_utf16().collect();
-    let extension: Vec<u16> = (if source { "c\0" } else { "json\0" })
-        .encode_utf16()
-        .collect();
-    let title: Vec<u16> = (if source {
+    let extension: Vec<u16> = (if cmd {
+        "cmd\0"
+    } else if source {
+        "c\0"
+    } else {
+        "json\0"
+    })
+    .encode_utf16()
+    .collect();
+    let title: Vec<u16> = (if cmd {
+        "选择 F28377D 链接命令文件\0"
+    } else if source {
         "选择源码文件\0"
     } else if save {
         "保存项目\0"
@@ -135,6 +147,14 @@ pub fn pick(_save: bool, _suggested: &Path, _owner: isize) -> Result<Option<Path
 #[cfg(windows)]
 pub fn pick(save: bool, suggested: &Path, owner: isize) -> Result<Option<PathBuf>, String> {
     Ok(pick_filtered(save, suggested, owner, Filter::Project)?.pop())
+}
+#[cfg(windows)]
+pub fn linker_cmd(suggested: &Path, owner: isize) -> Result<Option<PathBuf>, String> {
+    Ok(pick_filtered(false, suggested, owner, Filter::LinkerCmd)?.pop())
+}
+#[cfg(not(windows))]
+pub fn linker_cmd(_suggested: &Path, _owner: isize) -> Result<Option<PathBuf>, String> {
+    Err("此平台不支持文件选择。".into())
 }
 #[cfg(windows)]
 pub fn source(suggested: &Path, owner: isize) -> Result<Option<PathBuf>, String> {

@@ -19,6 +19,10 @@ pub fn data() -> PathBuf {
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub enabled: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub flash: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_cmd: Option<String>,
     pub name: String,
     pub environment: String,
     // Old project files explicitly stored the C6655 default even though the
@@ -33,6 +37,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
+            flash: false,
+            custom_cmd: None,
             name: String::new(),
             environment: String::new(),
             profile: PROFILE.into(),
@@ -43,11 +49,15 @@ impl Default for Settings {
 impl Settings {
     pub fn implicit(&self) -> bool {
         self.enabled
+            && !self.flash
+            && self.custom_cmd.is_none()
             && self.name.is_empty()
             && self.environment.is_empty()
             && self.profile == PROFILE
     }
 }
+
+pub const CPU1_CMD: &str = "linker/F28377D_cpu1.cmd";
 
 pub fn name(project: &Project, t: &Target) -> Result<String, String> {
     let name = if t.ccs.name.trim().is_empty() {

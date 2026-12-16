@@ -430,7 +430,11 @@ fn toolchain_panel(ui: &mut Ui, e: &mut Environment, owner: isize, status: &mut 
     form::section(ui, "配套版本");
     if e.kind == TargetKind::F28377D {
         form::readonly(ui, "编译工具", "CCS 12.7   ·   C2000 CGT 22.6.1.LTS");
-        form::readonly(ui, "设备支持", "C2000Ware 5.04.00.00   ·   CPU1 RAM");
+        form::readonly(
+            ui,
+            "设备支持",
+            "C2000Ware 5.04.00.00   ·   CPU1 RAM / Flash",
+        );
         return remove;
     }
     form::readonly(ui, "编译工具", "C6000 8.3.5   ·   XDCtools 3.60.02.34");

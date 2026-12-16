@@ -85,7 +85,7 @@ pub fn board(ui: &mut Ui, project: &mut Project, state: &mut PageState, out: &mu
             fields::icon_heading(ui, icons::CIRCUIT_BOARD, &t.name);
             if t.kind == TargetKind::F28377D {
                 ui.weak(
-                    "CPU1 RAM · 板级源码须实现 void Board_Init(void)，默认使用 20 MHz 外部晶振。",
+                    "CPU1 · 板级源码须实现 void Board_Init(void)，内置实现使用 20 MHz 外部晶振。",
                 );
             }
             editor(

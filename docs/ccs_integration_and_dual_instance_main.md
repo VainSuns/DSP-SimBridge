@@ -1,19 +1,26 @@
 # F28377D 的 CCS 集成与双实例入口
 
-PIL Workbench V5 默认生成独立的 CPU1 RAM 工程，也可只生成源码并集成到已有工程。W5300/TCP、W5300/UDP 和 SCI 按板卡实际使用的 IoDevice 生成。C6655 固件参见 [C6655 构建说明](c6655_integration.md)。
+PIL Workbench V5 支持 CPU1 的 RAM 和 Flash 工程。新建板卡和旧项目默认使用 RAM 与内置 CMD，也可只生成源码并集成到已有工程。W5300/TCP、W5300/UDP 和 SCI 按板卡实际使用的 IoDevice 生成。C6655 固件参见 [C6655 构建说明](c6655_integration.md)。
 
 ## 快速构建
 
 1. 打开构建设置，在开发环境中选择 F28377D。CCS 根目录应包含 `ccs/eclipse/eclipsec.exe`，C2000Ware 根目录应包含 `device_support/f2837xd`。已验证的组合为 CCS 12.7、C2000 CGT 22.6.1.LTS、C2000Ware 5.04.00.00。
-2. 在板卡页启用「生成 CCS 工程文件」，选择开发环境和 ABI。目标为 F28377D CPU1，内置板级实现假定 20 MHz 外部晶振和 200 MHz 系统时钟。不同硬件请在板级源码页提供匹配的 `void Board_Init(void)`。
-3. 配置算法和通信，设置 DSP 输出目录，选择 Debug 或 Release，执行「生成并全部构建」。只编译 DSP 时可先「生成工程」再「编译 DSP」。产物位于 `target_<id>/Debug/` 或 `target_<id>/Release/`，包括工程同名的 .out 与 .map。两种构建配置均在 RAM 运行，Release 使用 -O2。
-4. 切换 ABI 或开发环境时，重新生成并核对 CCS 元数据的替换提示，再重新构建。手工改动过的工程配置会进入冲突确认流程。SDK 文件是外部链接，迁移机器后需重新关联本机环境并重新生成。
+2. 在板卡页启用「生成 CCS 工程文件」，选择开发环境、ABI 和运行位置。目标为 F28377D CPU1，内置板级实现假定 20 MHz 外部晶振和 200 MHz 系统时钟。不同硬件请在板级源码页提供匹配的 `void Board_Init(void)`。
+3. 配置算法和通信，设置 DSP 输出目录，选择 Debug 或 Release，执行「生成并全部构建」。只编译 DSP 时可先「生成工程」再「编译 DSP」。产物位于 `target_<id>/Debug/` 或 `target_<id>/Release/`，包括工程同名的 .out 与 .map。Debug 和 Release 都可选择 RAM 或 Flash。Release 使用 -O2。构建只生成文件，不会连接或烧写板卡。
+4. 切换运行位置、CMD、ABI 或开发环境时，重新生成并核对 CCS 元数据的替换提示，再重新构建。手工改动过的工程配置会进入冲突确认流程。SDK 文件是外部链接，迁移机器后需重新关联本机环境并重新生成。
+
+### 链接命令文件
+
+- 在「CCS 工程」中选择「内置」或「自定义」。两者都只向工程写入一个主链接文件 `linker/F28377D_cpu1.cmd`。首次升级时，工作台会清理未修改的旧 `linker/ram.cmd`。如果改过旧文件，先将需要的内容保存到工程外，再在预览中选择归档。保留两个主链接文件会导致重复定义。
+- 内置 RAM 将 `codestart` 放在 `0x000000`。内置 Flash 放在 `0x080000`，使用同一个 `F2837xD_CodeStartBranch.asm`。Flash 模式为两种构建配置定义 `_FLASH`。`InitSysCtrl` 将 `.TI.ramfunc` 复制到本地 RAM 后调用 `InitFlash`。上电启动还取决于板卡启动配置。
+- 自定义时从目标工程外选择主 `.cmd` 文件。工作台按字节复制并复核外部文件，原件不会被修改。改动原件后请重新生成。本地副本已修改时需在预览中选择保留或归档并替换。依赖的其他文件不会随主 CMD 自动复制。
+- 自定义布局须匹配当前运行位置与 ABI。CCS 已链接 `F2837xD_Headers_nonBIOS_cpu1.cmd`。请勿再次包含寄存器 CMD。自定义模式下 `_system_pre_init` 使用默认代码段，必须在 C 数据初始化前即可执行。Flash 布局须提供 `RamfuncsLoadStart`、`RamfuncsLoadSize`、`RamfuncsRunStart` 等符号，COFFABI 需加前导下划线。自定义板级实现需负责对应的初始化。
 
 ### 启动与内存
 
-- 独立工程包含 .project、.ccsproject、.cproject、`linker/ram.cmd`、`project/ram_start.c`、`board/f28377d_board.c` 及 `main.c`。TI 的启动汇编、寄存器定义和设备初始化源码由工程链接到 C2000Ware。不要重复加入 SDK 自带的 RAM 主链接文件。
+- 独立工程包含 .project、.ccsproject、.cproject、`linker/F28377D_cpu1.cmd`、`project/ram_start.c`、`board/f28377d_board.c` 及 `main.c`。TI 的启动汇编、寄存器定义和设备初始化源码由工程链接到 C2000Ware。不要重复加入 SDK 自带的 RAM 主链接文件。
 - 仅用于 CPU1 独占 GS0～GS15 的场景。加载前须确保 CPU2 未占用共享 RAM。运行库调用 `_system_pre_init`，在 C 数据初始化前配置并检查所有 GS 块归属，不清空已加载的内容。若归属锁定且无法切换，启动会停在检查处。
-- GS0～GS7 优先用于代码和常量，GS8～GS15 优先用于全局数据，允许大段使用其他可用区域。D1 用于栈，M1 用于堆。保留引导区域以及 M1 和 GS15 末尾各 8 个字。使用 .map 核对实际分配，单个大数组仍需连续空间。
+- 内置 Flash 布局将代码和常量放入 Flash，GS0～GS15 用于数据。内置 RAM 布局中，GS0～GS7 优先用于代码和常量，GS8～GS15 优先用于全局数据，允许大段使用其他可用区域。D1 用于栈，M1 用于堆。保留引导区域以及 M1 和 GS15 末尾各 8 个字。使用 .map 核对实际分配，单个大数组仍需连续空间。
 - `main` 依次执行 `Board_Init`、自定义文件中选定的初始化函数、`Pil_PlatformInit`、各实例的 `Pil_Init`，然后轮询 `Pil_Run`。自定义函数返回非零或平台初始化失败时不进入轮询。
 - 已有 CPU1 工程可关闭「生成 CCS 工程文件」，保留源码输出。此时工作台跳过该目标的 CCS 编译，入口、板级初始化、自定义函数调用、启动和链接布局由已有工程负责。建议单独使用一个干净的输出目录，避免旧入口或旧链接文件参与构建。
 

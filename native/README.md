@@ -14,7 +14,7 @@ DSP Core API 现为 3：IoDevice 使用 `open/recv/send/close` 四函数接口�
 
 DSP 和 S-Function 使用两个互不包含的绝对路径。每个输出目录只属于一个工程，另存为独立工程时需重新选择。首次接管非空目录前请核对已有文件，未登记的源文件会保留，可能继续参与 CCS 编译。
 
-每块板卡输出到 `target_<id>`。F28377D 的包含路径见 `compiler.opt`，C6655 的板级实现放在 `board/`，配置文件位于 `project/c6655.cfg`。各板卡的 `sources.json` 列出参与编译的源文件。
+每块板卡输出到 `target_<id>`。F28377D 可选择 RAM 或 Flash，默认使用内置 CMD，也可选择外部主 CMD 文件。包含路径见 `compiler.opt`，C6655 的板级实现放在 `board/`，配置文件位于 `project/c6655.cfg`。各板卡的 `sources.json` 列出参与编译的源文件。
 
 写入前核对待确认项。算法实现、用户配置和板级实现默认保留。选择替换已修改文件时，原文件先存入输出根目录的 `.pil-archive/`。算法换板时可以迁移用户实现，修改生成名称则需自行调整旧实现的接口。原始外部文件始终由用户管理。
 
@@ -63,7 +63,7 @@ C6655 生成的 `project/pil_main.c` 将初始化回调传给固件。芯片和�
 
 从源码构建 Windows 工作台需要 x64 MSVC、Windows SDK 和 MATLAB C++ Engine 开发文件。可设置环境变量 `PIL_MATLAB_SDK` 为包含 `extern/include/MatlabEngine.hpp` 的 MATLAB 根目录。未指定时从本机注册的安装目录中按路径排序选择首个可用 SDK。建议使用目标环境中最早的版本构建。客户端随工作台单文件发布，运行时 MATLAB 版本由构建设置独立选择。
 
-PC 核心测试覆盖工程、生成器与 Host 自身功能；Host C 测试需要 PATH 中可用的 GCC。Host 的 SimStruct 替身检查不代表真实 MATLAB/MEX 已通过。DSP 代码只使用 TI 目标工具链检查：F28377D CPU1 RAM 已验证 EABI 和 COFFABI 的 Debug、Release 编译链接。C6655 已有编译链接产物。运行验证由用户在实机完成。
+PC 核心测试覆盖工程、生成器与 Host 自身功能；Host C 测试需要 PATH 中可用的 GCC。Host 的 SimStruct 替身检查不代表真实 MATLAB/MEX 已通过。DSP 代码只使用 TI 目标工具链检查：F28377D CPU1 RAM 和 Flash 已验证 EABI 和 COFFABI 的 Debug、Release 编译链接。C6655 已有编译链接产物。运行验证由用户在实机完成。
 
 在仓库根目录执行：
 
